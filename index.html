@@ -1,0 +1,45 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Dialed1n — Your best conversations. Your team's new standard.</title><meta name="description" content="Turn your strongest employee conversations into repeatable AI-powered practice for every new hire. Dialed1n voice training simulator."><link rel="stylesheet" href="style.css?v=24"></head><body>
+<!-- MAINTENANCE BOUNDARY: Root index.html, style.css, app.js, assets/,
+clinical-demo/ and cms-demo/ belong to the public website only.
+Website-only updates MUST preserve training/, netlify/, netlify.toml and
+firebase.test.json. Training-only updates MUST preserve all website files.
+NEVER overwrite this page with the standalone training ZIP's root redirect.
+Keep Login pointed at training/login.html. See AGENTS.md and
+COMBINED-SITE-README.md before editing or deploying. -->
+<header><a class="brand" href="/" aria-label="Dialed1n home"><img class="brand-icon" src="assets/dial-icon.png" alt="" width="44" height="48"><span>Dialed<span class="blue">1n</span></span></a><nav><a href="#how-it-works">How it works</a><a href="#teams">Who it's for</a></nav><a class="btn small" href="training/login.html">Login <span>↗</span></a></header>
+<main><section class="hero"><div class="hero-orbit"></div><div class="hero-grid" aria-hidden="true"></div><div class="eyebrow"><i></i> REAL CONVERSATIONS. REPEATABLE EXCELLENCE.</div><h1 class="clone-headline"><span class="clone-word">Clone</span> <span class="your-word">the</span> <span class="best-word">best.</span> <span class="mastery-word">Faster mastery.</span></h1><p>Think of 10 different scenarios that your best employee did a great job with, our ai says what the client said while your new hire says what your top employee said. Word for word. Same expressions, same mindset.</p><div class="actions"><a href="/landing/" class="btn">Learn More <span aria-hidden="true">↗</span></a></div><div class="intro-video"><div class="intro-video-frame"><video id="intro-video" src="https://res.cloudinary.com/q4xhjiqi/video/upload/v1796094221/Homepage_1.mp4" poster="assets/dialed1n-six-headshot-cover.png" autoplay muted loop playsinline preload="metadata" controlslist="nodownload" aria-label="Dialed1n explainer video: clone your top closer"></video><a class="intro-video-play" href="https://res.cloudinary.com/q4xhjiqi/video/upload/v1796094221/Homepage_1.mp4" aria-label="Play from the beginning with sound"><span class="sound-card"><svg aria-hidden="true" viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="M15 8q5 4 0 8m3-11q8 7 0 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><strong class="preview-status">Watch the video</strong><span>Play with sound</span></span></a></div><p class="intro-video-note">Watch the 4-minute explainer</p></div></section>
+<section class="intro wrap"><div class="eyebrow">A winners mentality</div><h2>Reading a script in the mirror is like watching a UFC fight<br><span>before stepping into the Octagon.</span></h2><div class="intro-bottom"><p>Sending unprepared trainees onto live calls is when you have to worry about compliance risks and high employee turnover. We clone your best employees for those scenarios</p><a href="#how-it-works" class="circlelink" aria-label="Explore the training process">↓</a></div></section>
+<section id="how-it-works" class="journey"><div class="wrap"><div class="sectiontop"><div><div class="eyebrow">FROM ONE GREAT CALL TO A TRAINING SIMULATOR</div><h2>Expertise, made repeatable.</h2></div><p>Your best moments.<br>A new way to master them.</p></div><div class="journey-grid"><div class="journey-copy"><div id="step-kicker" class="eyebrow">01 / UPLOAD</div><h3 id="step-title">Start with a conversation<br>worth repeating.</h3><p id="step-description">Upload a call where your best employee handled a difficult moment well. Turn experience into something your whole team can practice.</p><div class="steps" aria-label="Product walkthrough"></div></div><div class="theater"><div class="rings"></div><div class="device"><div class="camera"></div><div class="screen"><img id="journey-image" src="assets/story/01.webp" alt="Upload and select call clips in Dialed1n"><div class="scan"></div></div><div class="device-label">MacBook Pro</div></div><div class="base"></div><div class="caption"><i class="live"></i><span id="caption">Your real calls become the starting point.</span></div><div class="playback"><button id="play" aria-label="Pause walkthrough">Ⅱ</button><input id="progress" aria-label="Walkthrough progress" type="range" min="0" max="799" value="0"><button id="replay" aria-label="Replay walkthrough">↻</button></div><small class="example">ACTUAL PRODUCT SCREENS · ILLUSTRATIVE CURSOR & PROCESSING</small></div></div></div></section>
+<div class="walkthrough-video"><div class="intro-video-frame"><video id="walkthrough-video" src="https://res.cloudinary.com/q4xhjiqi/video/upload/v1796094312/Homepage_2.mp4" poster="assets/top-closer-v3c.jpg" autoplay muted loop playsinline preload="metadata" controlslist="nodownload" aria-label="Dialed1n explainer video: clone your top closer"></video><a class="intro-video-play" href="https://res.cloudinary.com/q4xhjiqi/video/upload/v1796094312/Homepage_2.mp4" aria-label="Play from the beginning with sound"><span class="sound-card"><svg aria-hidden="true" viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="M15 8q5 4 0 8m3-11q8 7 0 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><strong class="preview-status">Watch the video</strong><span>Play with sound</span></span></a></div></div>
+<script>
+document.querySelectorAll(".intro-video-frame video").forEach(video => {
+  const cover = video.parentElement.querySelector(".intro-video-play");
+  const status = cover.querySelector(".preview-status");
+  const action = status.nextElementSibling;
+  function updatePrompt() {
+    status.textContent = video.paused ? "Watch the video" : "Your Video Is Playing";
+    action.textContent = video.paused ? "Play with sound" : "Click To Unmute";
+  }
+  video.addEventListener("playing", updatePrompt);
+  video.addEventListener("pause", updatePrompt);
+  updatePrompt();
+  cover.addEventListener("click", async event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    video.loop = false;
+    video.currentTime = 0;
+    video.muted = false;
+    video.controls = true;
+    cover.hidden = true;
+    try {
+      await video.play();
+    } catch {
+      window.location.assign(cover.href);
+    }
+  });
+});
+</script>
+<section id="teams" class="teams"><div class="wrap"><div class="teams-header"><div class="teams-heading"><h2>Built for training, teaching and mindset development</h2></div><figure class="learning-pyramid teams-pyramid"><img src="assets/quicker-learning-pyramid.png" alt="Quicker learning pyramid: lecture, reading, audiovisual learning, demonstration, discussion, practice, and teaching others." width="1402" height="1122" loading="lazy"></figure></div><div class="audience-tabs" role="tablist"><button role="tab" aria-selected="true" data-audience="0">Firms / Agency's</button><button role="tab" aria-selected="false" data-audience="1">Nursing & EMS</button><button role="tab" aria-selected="false" data-audience="2">Crisis & behavioral health</button></div><div class="audience-panel"><div><span id="audience-label" class="eyebrow">FOR TRAINING LEADERS & AGENCY OWNERS</span><h3 id="audience-title">Don't just grade the whole conversation</h3><p id="audience-copy">Isolate the exact section of the script where a new hire stumbled, write out what to say word-for-word, and let reps practice your advice 10x until it's muscle memory —with full activity tracking so you can reward the hardest workers on your team.</p><ul id="audience-list"><li>isolate the exact timestamp where a trainee went wrong,</li><li>write word-for-word coaching on what to say</li><li>let them practice feedback 10X until it’s dialed in</li></ul></div></div></div></section>
+
+</main>
+<footer class="wrap"><a class="brand" href="/"><img class="brand-icon" src="assets/dial-icon.png" alt="" width="44" height="48"><span>Dialed<span class="blue">1n</span></span></a><p>Clone the best. Faster mastery.</p><small>© 2026 Dialed1n. All rights reserved. · Training simulation only. · <a href="/privacy/" style="text-decoration:underline;text-underline-offset:3px">Privacy Policy</a></small></footer><script src="app.js?v=15"></script></body></html>

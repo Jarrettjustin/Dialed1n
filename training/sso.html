@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="robots" content="noindex" />
+<title>Training sign-in bridge</title>
+</head>
+<body>
+<!-- ===========================================================================
+     Training sign-in bridge (Dialed1n v31) — the mirror of /hiring/sso.html.
+
+     Loaded invisibly by the Hiring pages so a Hiring-only person can unlock
+     Training without leaving the page. Its default Firebase app is the
+     Training project (ai-training-12b27), exactly as store.js sets it up, so
+     a sign-in made here is the session the Training pages find.
+     Same-origin messages only; the password is used once and dropped.
+     ========================================================================= -->
+<script type="module">
+import {initializeApp, getApp, getApps} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth, onAuthStateChanged, signInWithEmailAndPassword, signInWithCredential, signInWithCustomToken, GoogleAuthProvider,
+        signOut, setPersistence, browserLocalPersistence, browserSessionPersistence}
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore, doc, getDoc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+import {FIREBASE_CONFIG as FB} from "./firebase-config.js";
+const app = getApps().length ? getApp() : initializeApp(FB);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const ready = new Promise(r => { const off = onAuthStateChanged(auth, () => { off(); r(); }); });
+
+/* Same checks as store.js / login.html. */
+async function access(u) {
+  try {
+    const s = await getDoc(doc(db, "users", u.uid));
+    const d = s.exists() ? s.data() : null;
+    if (!d) return {ok: false, code: "noprofile"};
+    if ((d.status || "active") === "disabled") return {ok: false, code: "disabled"};
+    if (!d.teamId) return {ok: false, code: "noteam"};
+    const role = String(d.role || "").trim().toLowerCase();
+    return {ok: true, role, staff: ["employer", "manager", "provider", "admin"].indexOf(role) !== -1, teamId: String(d.teamId || "").trim()};
+  } catch (e) {
+    return {ok: false, code: "profile-unreadable"};
+  }
+}
+
+async function run(m) {
+  await ready;
+  if (m.op === "signout") { await signOut(auth); return {ok: true}; }
+  if (m.op === "idtoken") {
+    const u = auth.currentUser;
+    return u ? {ok: true, token: await u.getIdToken()} : {ok: false, code: "signedout"};
+  }
+  /* Training add-on: sign in with a custom token minted by
+     /.netlify/functions/training-addon from a Hiring session. */
+  if (m.op === "custom") {
+    try { await setPersistence(auth, browserLocalPersistence); const c = await signInWithCustomToken(auth, String(m.token || "")); const a = await access(c.user); if (!a.ok) await signOut(auth); return a; }
+    catch (e) { return {ok: false, code: (e && e.code) || "error"}; }
+  }
+  if (m.op === "status") { const u = auth.currentUser; return u ? access(u) : {ok: false, code: "signedout"}; }
+
+  await setPersistence(auth, m.remember === false ? browserSessionPersistence : browserLocalPersistence);
+  let cred;
+  try {
+    if (m.op === "password") {
+      cred = await signInWithEmailAndPassword(auth, String(m.email || ""), String(m.password || ""));
+    } else if (m.op === "google") {
+      /* The access token works across Firebase projects; the ID token is
+         issued for the Training project's OAuth client, so it's the fallback. */
+      try { cred = await signInWithCredential(auth, GoogleAuthProvider.credential(null, m.accessToken || null)); }
+      catch (e1) {
+        if (!m.idToken) throw e1;
+        cred = await signInWithCredential(auth, GoogleAuthProvider.credential(m.idToken, m.accessToken || null));
+      }
+    } else {
+      return {ok: false, code: "bad-op"};
+    }
+  } catch (e) {
+    /* Whoever was signed in to Hiring before is not the person signing in
+       now — don't leave their session behind on a shared computer. */
+    try { if (auth.currentUser) await signOut(auth); } catch (e2) {}
+    return {ok: false, code: (e && e.code) || "error"};
+  }
+  const a = await access(cred.user);
+  if (!a.ok) { try { await signOut(auth); } catch (e) {} }
+  return a;
+}
+
+window.addEventListener("message", async (e) => {
+  if (e.origin !== location.origin) return;
+  const m = e.data || {};
+  if (m.type !== "d1-sso" || !e.source) return;
+  let out;
+  try { out = await run(m); } catch (err) { out = {ok: false, code: (err && err.code) || "error"}; }
+  e.source.postMessage(Object.assign({type: "d1-sso-reply", id: m.id}, out), location.origin);
+});
+
+if (window.parent && window.parent !== window) window.parent.postMessage({type: "d1-sso-ready", ws: "training"}, location.origin);
+</script>
+</body>
+</html>

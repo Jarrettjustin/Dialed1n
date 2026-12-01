@@ -1,0 +1,133 @@
+/* Company usage & AI cost card — admin console (v46). Uses the console's own
+   tokens (--navy, --blue, --border, --muted…) plus a validated 3-slot
+   categorical set for the providers and the fixed status colors for limits. */
+#usageCard{
+  --u-s1:#2a78d6;          /* Gemini     (categorical slot 1) */
+  --u-s2:#eb6834;          /* OpenAI     (slot 2) */
+  --u-s3:#1baf7a;          /* ElevenLabs (slot 3) — labels always shown beside it */
+  --u-track:#cde2fb;       /* meter track: lighter step of the fill ramp */
+  --u-warn:#fab219; --u-crit:#d03b3b; --u-grid:#e1e0d9;
+}
+#usageCard .u-head{display:flex;align-items:flex-start;gap:16px;justify-content:space-between;flex-wrap:wrap}
+#usageCard .u-tools{display:flex;gap:8px;align-items:center}
+#usageCard .u-tools select{padding:9px 12px;border:1px solid #dbe3ee;border-radius:9px;font-size:13px;font-weight:600;color:var(--text);background:#fff}
+#usageCard .u-load,#usageCard .u-err{padding:22px;text-align:center;color:var(--muted);font-size:13.5px}
+#usageCard .u-err{color:#b91c1c;background:#fff5f5;border:1px solid #fecaca;border-radius:10px}
+
+#usageCard .u-keys{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 16px}
+#usageCard .u-key{font-size:11.5px;font-weight:700;padding:4px 9px;border-radius:20px;border:1px solid var(--border)}
+#usageCard .u-key.on{color:#006300;background:#f0faf0;border-color:#cfe9cf}
+#usageCard .u-key.off{color:var(--muted);background:#f8fafc}
+#usageCard .u-key small{font-weight:600;color:var(--muted2)}
+
+#usageCard .u-kpis{display:grid;grid-template-columns:1.3fr repeat(3,1fr);gap:10px;margin-bottom:16px}
+#usageCard .u-kpi{border:1px solid var(--border);border-radius:12px;padding:13px 15px;background:#fff}
+#usageCard .u-kpi:first-child{background:#f4f8ff;border-color:#dbe7fb}
+#usageCard .u-kl{font-size:12px;font-weight:600;color:var(--muted);display:flex;align-items:center;gap:6px}
+#usageCard .u-kv{font-size:24px;font-weight:700;color:var(--navy);letter-spacing:-.4px;margin-top:3px;font-variant-numeric:tabular-nums}
+#usageCard .u-kpi:first-child .u-kv{font-size:30px}
+#usageCard .u-kn{font-size:11.5px;color:var(--muted2);margin-top:2px}
+#usageCard .u-kn code{font-size:10.5px}
+#usageCard .u-sw{display:inline-block;width:10px;height:10px;border-radius:3px;flex:0 0 auto}
+
+#usageCard .u-tbl{width:100%;border-collapse:collapse;font-size:13px}
+#usageCard .u-tbl th{text-align:left;font-size:11.5px;font-weight:700;color:var(--muted);padding:9px 10px;border-bottom:1px solid var(--border);white-space:nowrap}
+#usageCard .u-tbl td{padding:11px 10px;border-bottom:1px solid var(--border2);vertical-align:middle}
+#usageCard .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+#usageCard .u-row{cursor:pointer;transition:background .12s}
+#usageCard .u-row:hover{background:#f8fbff}
+#usageCard .u-row.on{background:#eef4ff}
+#usageCard .u-row:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+#usageCard .u-id{display:block;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;color:var(--muted2);margin-top:1px}
+#usageCard .u-tag{font-size:11px;font-weight:700;color:#5b21b6;background:#f3efff;padding:2px 7px;border-radius:6px;white-space:nowrap}
+#usageCard .u-none{color:var(--muted2);font-size:12.5px}
+
+#usageCard .u-limit{min-width:150px}
+#usageCard .u-meter{height:8px;border-radius:8px;background:var(--u-track);overflow:hidden}
+#usageCard .u-meter i{display:block;height:100%;border-radius:8px;background:var(--u-s1)}
+#usageCard .u-meter.u-warn{background:#fde9bd}
+#usageCard .u-meter.u-warn i{background:var(--u-warn)}
+#usageCard .u-meter.u-crit{background:#f6d0d0}
+#usageCard .u-meter.u-crit i{background:var(--u-crit)}
+#usageCard .u-ltxt{display:block;font-size:11.5px;color:var(--muted);margin-top:4px;white-space:nowrap}
+#usageCard .u-ltxt em{font-style:normal;color:var(--muted2)}
+#usageCard .u-flag{font-size:11.5px;font-weight:700;padding:3px 8px;border-radius:6px}
+#usageCard .u-flag.u-crit{color:#9b1c1c;background:#fde8e8}
+#usageCard .u-crit-t{color:#9b1c1c}
+#usageCard .u-foot{font-size:11.5px;color:var(--muted2);margin:10px 2px 0}
+
+#usageCard .u-detail{margin-top:18px;border:1px solid #dbe7fb;border-radius:14px;padding:18px 20px;background:#fbfdff;scroll-margin-top:80px}
+#usageCard .u-dh{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:14px}
+#usageCard .u-dh h3{margin:0;font-size:17px;color:var(--navy);display:inline}
+#usageCard .u-dh .u-id{display:inline;margin-left:8px}
+#usageCard .u-last{display:block;font-size:12px;color:var(--muted);margin-top:4px}
+#usageCard .u-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+#usageCard .u-grid section{background:#fff;border:1px solid var(--border);border-radius:12px;padding:14px 16px;position:relative}
+#usageCard .u-grid h4{margin:0 0 12px;font-size:13px;color:var(--navy);display:flex;justify-content:space-between;gap:8px}
+#usageCard .u-tot{font-variant-numeric:tabular-nums}
+
+/* monthly columns: one hue, thin, 4px rounded data-end on the baseline */
+#usageCard .u-cols{display:flex;align-items:stretch;gap:10px;height:150px;border-bottom:1px solid #c3c2b7;padding-top:4px}
+#usageCard .u-col{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;border:0;background:none;padding:0;position:relative;min-width:0;cursor:pointer}
+#usageCard .u-col:focus-visible{outline:2px solid var(--blue);outline-offset:2px;border-radius:4px}
+#usageCard .u-bar{width:min(26px,70%);background:#86b6ef;border-radius:4px 4px 0 0;display:block;transition:background .12s}
+#usageCard .u-col.cur .u-bar{background:var(--u-s1)}
+#usageCard .u-col:hover .u-bar{background:#256abf}
+#usageCard .u-cv{font-size:11px;font-weight:700;color:var(--text);margin-bottom:4px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#usageCard .u-cl{position:absolute;bottom:-20px;font-size:11px;color:var(--muted)}
+#usageCard .u-col.cur .u-cl{color:var(--navy);font-weight:700}
+#usageCard .u-cols{margin-bottom:24px}
+#usageCard .u-tip{position:absolute;top:34px;transform:translateX(-50%);background:var(--navy);color:#fff;font-size:12px;font-weight:600;padding:6px 9px;border-radius:7px;pointer-events:none;white-space:nowrap;z-index:3}
+#usageCard .u-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* provider split: thin segmented bar, 2px surface gap between parts */
+#usageCard .u-split{display:flex;gap:2px;height:8px;margin:0 0 12px}
+#usageCard .u-split i{display:block;border-radius:8px;min-width:4px}
+#usageCard .u-prov{display:flex;flex-direction:column}
+#usageCard .u-prow,#usageCard .u-sub{display:grid;grid-template-columns:150px 1fr auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--border2);font-size:12.5px}
+#usageCard .u-prow:first-child{border-top:0}
+#usageCard .u-prow span:first-child{display:flex;align-items:center;gap:7px}
+#usageCard .u-prow span:nth-child(2),#usageCard .u-sub span:nth-child(2){color:var(--muted)}
+#usageCard .u-sub{padding:4px 0 4px 17px;border-top:0;font-size:12px}
+#usageCard .u-sub span:first-child{color:var(--text)}
+
+#usageCard .u-feats{list-style:none;margin:0;padding:0}
+#usageCard .u-feats li{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--border2);font-size:12.5px}
+#usageCard .u-feats li:first-child{border-top:0}
+#usageCard .u-feats b{font-variant-numeric:tabular-nums}
+
+#usageCard .u-lnote{font-size:12.5px;color:var(--muted);margin:0 0 12px;line-height:1.55}
+#usageCard .u-lform{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#usageCard .u-lform select,#usageCard .u-cap input{padding:8px 10px;border:1px solid #dbe3ee;border-radius:9px;font-size:13px;font-family:inherit;background:#fff}
+#usageCard .u-cap{font-size:13px;font-weight:600;color:var(--text);display:flex;align-items:center;gap:5px}
+#usageCard .u-cap input{width:90px}
+#usageCard .u-cap.dim{opacity:.45}
+#usageCard .u-pause{font-size:13px;font-weight:600;display:flex;align-items:center;gap:6px}
+#usageCard .u-lmsg{font-size:12.5px;font-weight:600;color:var(--muted)}
+#usageCard .u-lmsg.ok{color:#15803d}
+#usageCard .u-lmsg.err{color:#dc2626}
+
+#usageCard .u-prices{margin-top:18px;border-top:1px solid var(--border);padding-top:14px}
+#usageCard .u-prices summary{cursor:pointer;font-weight:700;font-size:13.5px;color:var(--navy)}
+#usageCard .u-pnote{font-size:12.5px;color:var(--muted);margin:10px 0 12px}
+#usageCard .u-ptbl{border-collapse:collapse;font-size:12.5px;margin-bottom:12px}
+#usageCard .u-ptbl th,#usageCard .u-ptbl td{padding:6px 10px 6px 0;text-align:left}
+#usageCard .u-ptbl thead th{font-size:11.5px;color:var(--muted)}
+#usageCard .u-ptbl tbody th{text-transform:none;letter-spacing:0;font-size:12.5px;color:var(--text);font-weight:600;white-space:nowrap}
+#usageCard .u-ltxt b{color:#9b1c1c}
+#usageCard .u-prices input{width:90px;padding:7px 8px;border:1px solid #dbe3ee;border-radius:8px;font-size:12.5px;font-family:inherit}
+#usageCard .u-pgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+#usageCard .u-pgrid label{font-size:12px;font-weight:700;color:var(--muted);display:flex;flex-direction:column;gap:6px}
+#usageCard .u-pgrid label span{font-weight:600;color:var(--text);display:flex;align-items:center;gap:5px}
+#usageCard .msg.ok{color:#15803d}
+#usageCard .msg.err{color:#dc2626}
+#usageCard .u-pmsg{text-align:left;margin:0}
+
+@media(max-width:900px){
+  #usageCard .u-kpis{grid-template-columns:1fr 1fr}
+  #usageCard .u-grid{grid-template-columns:1fr}
+  #usageCard .u-pgrid{grid-template-columns:1fr}
+  #usageCard .u-prices input{width:68px}
+  #usageCard .u-prow,#usageCard .u-sub{grid-template-columns:1fr auto}
+  #usageCard .u-prow span:nth-child(2),#usageCard .u-sub span:nth-child(2){grid-column:1/-1;grid-row:2}
+}

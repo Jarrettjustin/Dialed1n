@@ -1,0 +1,31 @@
+/* The employer portal supplies the frame. Fit the account action beside the brand. */
+.manager-embed .drawer {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-content: start;
+  align-items: center;
+  column-gap: 10px;
+  padding: 12px 14px 18px;
+}
+.manager-embed .drawer > * { grid-column: 1 / -1; min-width: 0; }
+.manager-embed .drawer > .close-row { grid-area: 1 / 2; margin: 0; }
+.manager-embed .drawer > .close-row > span { display: none; }
+.manager-embed .drawer .icon-btn { min-width: 44px; min-height: 44px; }
+.manager-embed .drawer > .menu-head {
+  grid-area: 1 / 1;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0;
+}
+.manager-embed .menu-head img { max-width: 36px; max-height: 36px; }
+.manager-embed .menu-head .brand-title { overflow-wrap: anywhere; font-size: 20px; }
+.manager-embed .menu-list { gap: 8px; margin-top: 12px; padding: 0; }
+.manager-embed .menu-row {
+  gap: 12px;
+  min-height: 48px;
+  padding: 11px 13px;
+  border-radius: 13px;
+  font-size: 16px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}

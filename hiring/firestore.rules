@@ -1,0 +1,369 @@
+// DirectMe (directme-d5216) Firestore rules.
+// Paste ALL of this over the rules in Firebase -> Firestore Database -> Rules,
+// then press Publish. Nothing else needs editing.
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner() {
+      return signedIn()
+        && request.auth.uid in [
+          'EQI1dWuLdoRsG4XUdLS9xHrM5wh1',
+          'hNZS2wE88qPnSohTa4BfWbEkDPv2'
+        ];
+    }
+
+    function meDoc() {
+      return get(
+        /databases/$(database)/documents/users/$(request.auth.uid)
+      ).data;
+    }
+
+    function hasProfile() {
+      return signedIn()
+        && exists(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        );
+    }
+
+    function isActive() {
+      return hasProfile()
+        && meDoc().get('status', 'active') != 'disabled';
+    }
+
+    function myTeam() {
+      return hasProfile() ? meDoc().get('teamId', '') : '';
+    }
+
+    function inTeam() {
+      return isActive() && myTeam() != '';
+    }
+
+    function isStaff() {
+      return isActive()
+        && (
+          meDoc().get('role', '') == 'employer'
+          || meDoc().get('role', '') == 'admin'
+        );
+    }
+
+    function staffOf(team) {
+      return isStaff() && team != '' && myTeam() == team;
+    }
+
+    function memberOf(team) {
+      return isActive() && team != '' && myTeam() == team;
+    }
+
+    function teamOf(uid) {
+      return get(
+        /databases/$(database)/documents/users/$(uid)
+      ).data.get('teamId', '');
+    }
+
+    // Account profiles.
+    match /users/{uid} {
+      allow get: if isOwner()
+        || (signedIn() && request.auth.uid == uid)
+        || (inTeam() && teamOf(uid) == myTeam());
+
+      allow list: if isOwner()
+        || (
+          inTeam()
+          && resource.data.get('teamId', '') == myTeam()
+        );
+
+      allow create: if isOwner();
+
+      allow update: if isOwner()
+        || (
+          signedIn()
+          && request.auth.uid == uid
+          && request.resource.data.get('role', '')
+            == resource.data.get('role', '')
+          && request.resource.data.get('teamId', '')
+            == resource.data.get('teamId', '')
+          && request.resource.data.get('status', 'active')
+            == resource.data.get('status', 'active')
+          && request.resource.data.get('uid', uid)
+            == resource.data.get('uid', uid)
+          && request.resource.data.get('trainingAddon', false)
+            == resource.data.get('trainingAddon', false)
+        );
+
+      allow delete: if isOwner();
+    }
+
+    // Uploaded-document metadata.
+    match /users/{uid}/documents/{docId} {
+      allow create: if isActive()
+        && request.auth.uid == uid
+        && request.resource.data.uploadedBy == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.type is string
+        && request.resource.data.type in [
+          'government_id',
+          'insurance_license',
+          'eo_certificate',
+          'ahip',
+          'pdb',
+          'other'
+        ]
+        && request.resource.data.storagePath is string
+        && request.resource.data.storagePath.matches(
+          '^users/' + uid + '/documents/.*'
+        )
+        && request.resource.data.originalName is string
+        && request.resource.data.originalName.size() <= 180
+        && request.resource.data.contentType in [
+          'application/pdf',
+          'image/jpeg',
+          'image/png'
+        ]
+        && request.resource.data.get('size', 0) is int
+        && request.resource.data.get('size', 0) > 0
+        && request.resource.data.get('size', 0) <= 10 * 1024 * 1024;
+
+      allow read: if isOwner()
+        || (isActive() && request.auth.uid == uid)
+        || (
+          isStaff()
+          && teamOf(uid) == myTeam()
+          && myTeam() != ''
+        );
+
+      allow update: if isOwner()
+        || (
+          staffOf(teamOf(uid))
+          && request.resource.data.diff(resource.data)
+            .affectedKeys().hasOnly([
+              'status',
+              'reviewedBy',
+              'reviewedByEmail',
+              'reviewedAt'
+            ])
+          && request.resource.data.status in [
+            'pending',
+            'approved',
+            'rejected'
+          ]
+        );
+
+      allow delete: if isOwner();
+    }
+
+    // Employee onboarding progress.
+    match /employeeState/{uid} {
+      allow create: if inTeam()
+        && request.auth.uid == uid
+        && request.resource.data.uid == uid
+        && request.resource.data.teamId == myTeam();
+
+      allow update: if inTeam()
+        && request.auth.uid == uid
+        && request.resource.data.uid == uid
+        && request.resource.data.teamId == resource.data.teamId;
+
+      allow read: if isOwner()
+        || (isActive() && request.auth.uid == uid)
+        || (
+          isStaff()
+          && teamOf(uid) == myTeam()
+          && myTeam() != ''
+        );
+
+      allow delete: if isOwner();
+    }
+
+    // Private company settings, including independent trainingAddon and
+    // onboardingAddon flags. Only the owner can write these settings.
+    match /teams/{teamId} {
+      allow get: if isOwner() || memberOf(teamId);
+      allow list: if isOwner();
+      allow write: if isOwner();
+    }
+
+    // Public login branding only.
+    match /publicBranding/{teamId} {
+      allow get: if true;
+      allow list: if isOwner();
+      allow write: if isOwner();
+    }
+
+    // Public hostname-to-company mapping.
+    match /publicDomains/{host} {
+      allow get: if true;
+      allow list: if isOwner();
+      allow write: if isOwner();
+    }
+
+    // Company CRM.
+    match /crmState/{teamId} {
+      allow read, write: if isOwner() || staffOf(teamId);
+    }
+
+    // Employee help requests.
+    match /helpRequests/{reqId} {
+      allow create: if inTeam()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.teamId == myTeam()
+        && request.resource.data.status == 'needsresponse'
+        && request.resource.data.reply == ''
+        && request.resource.data.subject is string
+        && request.resource.data.subject.size() <= 200
+        && request.resource.data.body is string
+        && request.resource.data.body.size() <= 2000;
+
+      allow read: if isOwner()
+        || (
+          isActive()
+          && resource.data.uid == request.auth.uid
+        )
+        || staffOf(resource.data.get('teamId', ''));
+
+      allow update: if isOwner()
+        || (
+          staffOf(resource.data.get('teamId', ''))
+          && request.resource.data.teamId == resource.data.teamId
+          && request.resource.data.uid == resource.data.uid
+        );
+
+      allow delete: if isOwner();
+    }
+
+    // Company message templates.
+    match /templates/{tplId} {
+      allow create: if isStaff()
+        && request.resource.data.teamId == myTeam()
+        && request.resource.data.teamId != '';
+
+      allow read: if isOwner()
+        || staffOf(resource.data.get('teamId', ''));
+
+      allow update: if isOwner()
+        || (
+          staffOf(resource.data.get('teamId', ''))
+          && request.resource.data.teamId == resource.data.teamId
+        );
+
+      allow delete: if isOwner()
+        || staffOf(resource.data.get('teamId', ''));
+    }
+
+    // Notifications and assigned tasks.
+    match /notifications/{noteId} {
+      allow create: if isStaff()
+        && request.resource.data.teamId == myTeam()
+        && request.resource.data.teamId != ''
+        && (
+          !('agentId' in request.resource.data.keys())
+          || teamOf(request.resource.data.agentId) == myTeam()
+        );
+
+      allow read: if isOwner()
+        || (
+          isActive()
+          && resource.data.get('agentId', '') == request.auth.uid
+        )
+        || staffOf(resource.data.get('teamId', ''));
+
+      allow update: if isOwner()
+        || (
+          isActive()
+          && resource.data.get('agentId', '') == request.auth.uid
+          && request.resource.data.diff(resource.data)
+            .affectedKeys().hasOnly([
+              'status',
+              'completedAt',
+              'completedAtMs',
+              'completedBy',
+              'completedByEmail'
+            ])
+          && request.resource.data.status in [
+            'pending',
+            'completed'
+          ]
+        )
+        || (
+          staffOf(resource.data.get('teamId', ''))
+          && request.resource.data.teamId == resource.data.teamId
+          && request.resource.data.get('agentId', '')
+            == resource.data.get('agentId', '')
+        );
+
+      allow delete: if isOwner()
+        || staffOf(resource.data.get('teamId', ''));
+    }
+
+    // Employee document submissions.
+    match /docSubmissions/{subId} {
+      allow create: if inTeam()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.teamId == myTeam();
+
+      allow update: if isActive()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.teamId == resource.data.teamId;
+
+      allow read: if isOwner()
+        || (
+          isActive()
+          && resource.data.uid == request.auth.uid
+        )
+        || staffOf(resource.data.get('teamId', ''));
+
+      allow delete: if isOwner();
+    }
+
+    // Private fallback file storage.
+    match /docFiles/{fileId} {
+      allow create: if inTeam()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.teamId == myTeam()
+        && request.resource.data.size <= 10 * 1024 * 1024;
+
+      allow update: if isActive()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.teamId == resource.data.teamId;
+
+      allow get: if isOwner()
+        || (
+          isActive()
+          && resource.data.uid == request.auth.uid
+        )
+        || staffOf(resource.data.get('teamId', ''));
+
+      allow list: if false;
+      allow delete: if isOwner();
+
+      match /chunks/{chunkId} {
+        allow create: if inTeam()
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.teamId == myTeam();
+
+        allow update: if isActive()
+          && resource.data.uid == request.auth.uid
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.teamId == resource.data.teamId;
+
+        allow get: if isOwner()
+          || (
+            isActive()
+            && resource.data.uid == request.auth.uid
+          )
+          || staffOf(resource.data.get('teamId', ''));
+
+        allow list, delete: if false;
+      }
+    }
+
+    // All unmatched paths are denied by default.
+  }
+}

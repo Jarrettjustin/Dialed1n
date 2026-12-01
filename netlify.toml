@@ -1,0 +1,15 @@
+# Netlify source build for DirectMe v45. The receptionist is developed/deployed separately.
+# Explicit build command prevents auto-detection of a missing npm build script.
+[build]
+  command = "npm run build"
+  publish = "dist"
+  functions = "netlify/functions"
+
+[functions]
+  node_bundler = "esbuild"
+
+[build.environment]
+  NODE_VERSION = "22"
+  # Public Firebase web application config is intentionally shipped to browsers.
+  # Keep genuine private service-account credentials in Netlify environment variables.
+  SECRETS_SCAN_SMART_DETECTION_ENABLED = "false"

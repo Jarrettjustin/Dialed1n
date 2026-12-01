@@ -1,0 +1,143 @@
+/* ===========================================================================
+   d1-nav.css — shared Dialed1n sidebar (Training / Hiring groups) and, for
+   the Hiring pages, the Dialed1n header + rail container.
+   Everything is prefixed d1 so it can't collide with Training or TeamFlow.
+   ========================================================================= */
+
+.d1nav{display:flex;flex-direction:column;gap:14px;min-height:100%;font-family:Arial,Helvetica,sans-serif;-webkit-font-smoothing:antialiased}
+.d1nav a{text-decoration:none}
+.d1nav svg{display:block;width:100%;height:100%}
+
+/* ---- group header (Training / Hiring) ---- */
+.d1g-head{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:16px;width:100%;min-height:64px;padding:9px 18px 9px 12px;border-radius:15px;border:1px solid #27517d;background:#ffffff06;color:#e8f1ff;font:600 21px/1.2 Arial,Helvetica,sans-serif;cursor:pointer;transition:background .15s,border-color .15s,box-shadow .15s}
+.d1g-head:hover{background:#ffffff0d;border-color:#36679b}
+.d1g-head:focus-visible{outline:3px solid #00c8ff;outline-offset:3px}
+.d1g-ic{width:44px;height:44px;flex:none;border-radius:12px;padding:10px;box-sizing:border-box;color:#cfe3ff;background:#ffffff08;border:1px solid #2c5884}
+.d1g-label{flex:1;min-width:0}
+.d1g-chev{width:22px;height:22px;flex:none;color:#cfe3ff;transition:transform .2s}
+.d1g.open>.d1g-head{background:linear-gradient(110deg,#0785ff,#0048d3);border-color:#388dff;color:#fff;box-shadow:inset 0 0 10px #4eaaff44,0 6px 18px #0048d340}
+.d1g.open>.d1g-head .d1g-ic{background:#ffffff22;border-color:#7fb3ff;color:#fff}
+.d1g.open>.d1g-head .d1g-chev{transform:rotate(180deg);color:#fff}
+.d1g.current:not(.open)>.d1g-head{border-color:#2f73c0}
+
+/* ---- items ---- */
+.d1g-items{display:none;flex-direction:column;gap:6px;margin-top:12px}
+.d1g.open>.d1g-items{display:flex}
+.d1i{display:flex;align-items:center;gap:16px;min-height:52px;padding:6px 14px;border-radius:13px;border:1px solid transparent;color:#b9d2f7;font:500 18px/1.2 Arial,Helvetica,sans-serif;transition:background .12s,color .12s}
+.d1i:hover{background:#ffffff0a;color:#fff}
+.d1i:focus-visible{outline:3px solid #00c8ff;outline-offset:2px}
+.d1i-ic{width:24px;height:24px;flex:none;color:currentColor}
+.d1i-label{flex:1;min-width:0}
+.d1i.on{background:linear-gradient(110deg,#0a7dff,#0048d3);border-color:#388dff;color:#fff;font-weight:600;box-shadow:0 0 13px #00bfff55,inset 0 0 9px #00bfff55}
+.d1-cnt{min-width:24px;height:24px;padding:0 7px;box-sizing:border-box;border-radius:99px;background:#ffffff22;color:#fff;font:700 12px/24px Arial,sans-serif;text-align:center}
+.d1-num{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;border:1.5px solid currentColor;font:700 12px/1 Arial,sans-serif}
+
+/* Training: boxed icons (matches the manager hub) */
+.d1g-boxed .d1i{padding:6px 12px}
+.d1g-boxed .d1i-ic{width:44px;height:44px;padding:10px;box-sizing:border-box;border-radius:12px;background:#ffffff04;border:1px solid #27517d}
+.d1g-boxed .d1i.on .d1i-ic{background:#ffffff25;border-color:#77adff}
+
+/* Hiring / Onboarding: tree line */
+.d1g-tree>.d1g-items{margin-left:22px;padding-left:14px;border-left:1px solid #2b5785;position:relative}
+.d1g-tree>.d1g-items:after{content:'';position:absolute;left:-1px;bottom:-4px;width:12px;height:12px;border-left:1px solid #2b5785;border-bottom:1px solid #2b5785;border-bottom-left-radius:10px}
+
+/* ---- help card ---- */
+.d1help{margin-top:auto;position:relative;z-index:1;display:flex;align-items:center;gap:14px;padding:18px 20px;border-radius:16px;border:1px solid #27517d;background:#0a2848;color:#b9d2f7;font:14px/1.35 Arial,Helvetica,sans-serif}
+.d1help:hover{background:#ffffff10}
+.d1help-ic{width:32px;height:32px;flex:none;color:#d7e7ff}
+.d1help b{display:block;color:#fff;font-size:17px}
+.d1help small{display:block;font-size:15px;color:#b9d2f7;margin-top:2px}
+
+/* ---- responsive (sidebar widths follow manager-hub.css) ---- */
+@media(max-width:1000px){
+  .d1g-head{font-size:17px;min-height:54px;gap:10px;padding:7px 12px 7px 8px}
+  .d1g-ic{width:36px;height:36px;padding:7px}
+  .d1i{font-size:15px;gap:10px;min-height:44px;padding:5px 8px}
+  .d1g-boxed .d1i-ic{width:34px;height:34px;padding:7px}
+  .d1g-tree>.d1g-items{margin-left:14px;padding-left:8px}
+  .d1help{padding:12px}.d1help b{font-size:15px}.d1help small{font-size:13px}
+}
+/* Phone: two group tabs side by side, the open group's items scroll
+   sideways underneath. Nothing hidden except the help card. */
+@media(max-width:700px){
+  .d1nav{display:grid;grid-template-columns:1fr 1fr;gap:8px;min-height:0}
+  .d1g{display:contents}
+  .d1g-head{min-height:46px;font-size:15px;padding:6px 10px 6px 6px;gap:8px;border-radius:12px}
+  .d1g-ic{width:32px;height:32px;padding:6px;border-radius:9px}
+  .d1g-chev{width:16px;height:16px}
+  .d1g-items,.d1g.open>.d1g-items{grid-column:1/-1;grid-row:2;margin:2px 0 0;padding:0;border:0;flex-direction:row;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  .d1g-items::-webkit-scrollbar{display:none}
+  .d1g-tree>.d1g-items:after{display:none}
+  .d1i{flex:none;white-space:nowrap;min-height:40px;font-size:13px;padding:4px 12px 4px 8px;gap:7px;border:1px solid #23466d;border-radius:11px}
+  .d1i-ic,.d1g-boxed .d1i-ic{width:20px;height:20px;padding:0;border:0;background:none}
+  .d1help{display:none}
+}
+
+/* =========================================================================
+   Hiring pages only (body.d1-shell): Dialed1n header + rail container,
+   matching /training/manager.html exactly.
+   ========================================================================= */
+body.d1-shell{padding-top:104px;background:#f5faff}
+.d1-top{position:fixed;top:0;left:0;right:0;z-index:1000;height:104px;box-sizing:border-box;background:linear-gradient(110deg,#103c68,#081b33);display:flex;align-items:center;gap:22px;padding:12px 40px;color:#fff;font-family:Arial,Helvetica,sans-serif}
+.d1-top .d1-logo{width:302px;height:82px;object-fit:contain;display:block}
+.d1-top .d1-spacer{flex:1}
+.d1-top .d1-badge{font-size:12px;font-weight:700;letter-spacing:1.4px;background:#ffffff0d;border:1px solid #ffffff15;padding:12px 18px;border-radius:24px;white-space:nowrap;color:#fff;text-decoration:none}
+.d1-top .d1-badge:hover{background:#ffffff18}
+.d1-top .d1-who{display:flex;align-items:center;gap:20px;white-space:nowrap}
+.d1-top .d1-av{width:50px;height:50px;box-sizing:border-box;display:grid;place-items:center;background:linear-gradient(145deg,#00b7fc,#0045ed);color:#fff;border:1px solid #3397ff;border-radius:14px;font-size:18px;font-weight:700}
+.d1-top .d1-who b{font-size:18px;display:block}
+.d1-top .d1-who small{display:block;font-size:14px;color:#a8bfde;margin-top:6px}
+.d1-top .d1-out{background:none;border:1px solid #26415d;color:#bfd3ef;border-radius:13px;padding:12px 24px;font:16px Arial,Helvetica,sans-serif;margin-left:16px;cursor:pointer}
+.d1-top .d1-out:hover{border-color:#4a7aab;color:#fff}
+.d1-rail{position:fixed;z-index:900;top:104px;left:0;bottom:0;width:326px;box-sizing:border-box;background:linear-gradient(120deg,#0b2d51,#061e39);padding:32px 19px 24px;border-right:1px solid #24425f;overflow-y:auto}
+.d1-rail:before{content:'';position:absolute;left:-120px;bottom:-120px;width:330px;height:330px;border-radius:50%;border:1px solid #0e3d6c;pointer-events:none}
+@media(max-width:1250px){.d1-rail{width:250px}.d1-top{padding:12px 24px}.d1-top .d1-logo{width:230px}}
+@media(max-width:1000px){.d1-rail{width:215px;padding:25px 12px}.d1-top{gap:16px}.d1-top .d1-badge{display:none}.d1-top .d1-who{margin-left:auto;gap:12px}.d1-top .d1-who b{font-size:16px}}
+@media(max-width:700px){
+  body.d1-shell{padding-top:82px}
+  .d1-top{height:82px;padding:12px 16px;gap:12px}
+  .d1-top .d1-logo{width:155px;height:55px}
+  .d1-top .d1-who{gap:0}.d1-top .d1-who>div{display:none}
+  .d1-top .d1-av{width:40px;height:40px;font-size:15px;border-radius:11px}
+  .d1-top .d1-out{font-size:12px;padding:9px 12px;margin-left:0}
+  .d1-rail{position:sticky;top:82px;width:auto;height:auto;padding:9px 10px;border:0;background:#06213d;overflow:visible}
+  .d1-rail:before{display:none}
+}
+
+/* v30: no rubber-band bounce on the signed-in pages. On a Mac, scrolling
+   past the top/bottom used to drag the header and sidebar with the page. */
+html,body{overscroll-behavior-y:none}
+
+/* ===== v31: locked workspace (bought separately / separate login) ===== */
+.d1g-lock{all:unset;box-sizing:border-box;display:none;align-items:center;gap:14px;margin:12px 0 0 22px;padding:14px 16px;border-radius:14px;border:1px solid #27517d;background:#ffffff08;color:#d4e4fb;font:15px/1.35 Arial,Helvetica,sans-serif;cursor:pointer}
+.d1g-lock:hover{background:#ffffff10;border-color:#36679b}
+.d1g-lock:focus-visible{outline:3px solid #00c8ff;outline-offset:2px}
+.d1g-lock-ic{width:22px;height:22px;flex:none;color:#cfe3ff}
+.d1g.locked.open>.d1g-lock{display:flex}
+.d1g.locked>.d1g-items{display:none!important}
+@media(max-width:700px){.d1g-lock,.d1g.locked.open>.d1g-lock{grid-column:1/-1;grid-row:2;margin:2px 0 0;padding:10px 12px;font-size:13px}}
+
+/* ===== the "Unlock … Workspace" box ===== */
+.d1u-back{position:fixed;inset:0;z-index:2147483600;display:grid;place-items:center;padding:20px;background:#0a1d3a59;backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);animation:d1u-in .15s ease-out}
+@keyframes d1u-in{from{opacity:0}}
+.d1u{position:relative;box-sizing:border-box;width:100%;max-width:480px;background:#fff;border-radius:22px;padding:52px 40px 26px;box-shadow:0 30px 80px #04163a55;font-family:Arial,Helvetica,sans-serif;color:#0b1736;text-align:center}
+.d1u-x{all:unset;position:absolute;top:16px;right:18px;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:26px;color:#53627e;cursor:pointer}
+.d1u-x:hover{background:#eef3fb}
+.d1u-ic{width:76px;height:76px;margin:0 auto 18px;border-radius:22px;display:grid;place-items:center;color:#fff;background:linear-gradient(140deg,#14b4ff,#0050f0);box-shadow:0 0 0 12px #e8f2ff,0 0 0 22px #f4f8ff,0 12px 26px #0059ff44}
+.d1u-ic svg{width:36px;height:36px}
+.d1u h2{margin:12px 0 6px;font-size:28px;letter-spacing:-.6px;color:#060f2c}
+.d1u-sub{margin:0 0 22px;font-size:16px;color:#5f6f8d}
+.d1u label{display:block;text-align:left;font-size:15px;font-weight:700;color:#14203d;margin:14px 0 7px}
+.d1u-field{display:flex;align-items:center;gap:10px;border:1px solid #d3deef;border-radius:12px;padding:0 12px;height:50px;background:#fff}
+.d1u-field:focus-within{border-color:#2b74ff;box-shadow:0 0 0 3px #2b74ff22}
+.d1u-field>span,.d1u-peek{width:20px;height:20px;flex:none;color:#55647f}
+.d1u-field svg{width:20px;height:20px;display:block}
+.d1u-field input{flex:1;min-width:0;border:0;outline:0;font:16px Arial,Helvetica,sans-serif;color:#0b1736;background:transparent}
+.d1u-peek{all:unset;cursor:pointer;width:22px;height:22px;color:#55647f}
+.d1u-msg{min-height:20px;margin:12px 0 4px;font-size:14px;color:#c21f2c;text-align:left}
+.d1u-go{width:100%;height:54px;border:0;border-radius:13px;font:700 18px Arial,Helvetica,sans-serif;color:#fff;cursor:pointer;background:linear-gradient(110deg,#0b9bff,#0044ed);box-shadow:0 10px 22px #0066ff44}
+.d1u-go:disabled{opacity:.7;cursor:wait}
+.d1u-go:focus-visible,.d1u-x:focus-visible,.d1u-peek:focus-visible{outline:3px solid #00c8ff;outline-offset:3px}
+.d1u-foot{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;font-size:14px;color:#56657f}
+.d1u-foot svg{width:16px;height:16px}
+@media(max-width:520px){.d1u{padding:28px 20px 20px;border-radius:18px}.d1u h2{font-size:23px}.d1u-ic{width:62px;height:62px}}

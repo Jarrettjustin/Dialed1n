@@ -1,0 +1,53 @@
+/* DirectMe AI assistant (v46). Builds on the call dialog look in /hiring/calls/calls.css. */
+.da-dialog { width:min(460px,calc(100vw - 24px)); height:min(720px,calc(100dvh - 24px)); }
+.da-body { display:flex; flex-direction:column; height:100%; padding:16px 18px 14px; }
+.da-top { display:flex; align-items:center; gap:6px; }
+.da-top .dc-back { margin:0 2px 0 -6px; }
+.da-dialog h2 { margin:8px 0 10px; }
+.da-log { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; gap:9px; padding:2px 2px 8px; }
+.da-msg { max-width:88%; padding:10px 13px; border-radius:16px; font-size:14px; line-height:1.45; overflow-wrap:anywhere; }
+.da-msg.ai { align-self:flex-start; background:#fff; border:1px solid #dfe7f5; border-bottom-left-radius:6px; color:#15244a; }
+.da-msg.me { align-self:flex-end; background:#0758fa; color:#fff; border-bottom-right-radius:6px; }
+.da-msg.err { align-self:flex-start; background:#fff4f4; border:1px solid #f6c9c9; color:#9b1c1c; border-bottom-left-radius:6px; }
+.da-ex { display:flex; flex-direction:column; align-items:flex-start; gap:6px; }
+.da-chip { display:inline-block; background:#eaf1ff; color:#16357a; border-radius:20px; padding:4px 10px; font-size:12.5px; font-weight:600; border:0; }
+.da-try { text-align:left; padding:7px 12px; background:#fff; border:1px solid #cfdcf3; color:#0b4fd6; }
+.da-try:hover { background:#f2f7ff; }
+
+.da-card { align-self:stretch; background:#fff; border:1px solid #cddcf5; border-radius:16px; padding:12px 13px; box-shadow:0 3px 12px #16376b0d; }
+.da-card.done { opacity:.92; }
+.da-ch { display:flex; gap:10px; align-items:center; margin-bottom:8px; }
+.da-ch i { display:grid; place-items:center; width:36px; height:36px; border-radius:11px; background:#eaf1ff; color:#075cf7; flex:0 0 auto; }
+.da-ch i svg { width:19px; height:19px; }
+.da-ch b { display:block; font-size:14.5px; color:#111f52; overflow-wrap:anywhere; }
+.da-ch small { display:block; font-size:12px; color:#5e708d; }
+.da-chips { display:flex; flex-wrap:wrap; gap:5px; margin:2px 0 10px; }
+.da-more { background:none; border:0; color:#0b4fd6; font-size:12.5px; font-weight:700; padding:4px 6px; }
+.da-lbl { display:block; font-size:11.5px; font-weight:700; color:#5e708d; margin-bottom:8px; }
+.da-lbl input,.da-lbl textarea { display:block; width:100%; margin-top:4px; border:1px solid #c8d7ec; border-radius:10px; padding:8px 10px; font:500 14px/1.45 Poppins,system-ui,sans-serif; color:#102159; background:#fbfdff; resize:vertical; }
+.da-lbl input:read-only,.da-lbl textarea:read-only { background:#f4f7fc; color:#4a5a78; }
+.da-acts { display:flex; gap:8px; align-items:center; margin-top:4px; }
+.da-acts button { border-radius:12px; padding:10px 14px; font-weight:700; font-size:14px; border:0; }
+.da-go { background:#0758fa; color:#fff!important; flex:1; }
+.da-go:disabled { opacity:.6; }
+.da-no { background:#e9eef7; color:#29406b!important; }
+.da-res { display:flex; align-items:center; gap:6px; font-size:13.5px; font-weight:700; padding:6px 0; }
+.da-res svg { width:18px; height:18px; }
+.da-res.ok { color:#0b7a36; }
+.da-res.muted { color:#6b7a93; font-weight:600; }
+
+.da-bar { display:flex; align-items:flex-end; gap:10px; padding-top:10px; border-top:1px solid #dfe7f5; }
+.da-mic { width:58px; height:58px; border-radius:50%; border:0; background:#0758fa; color:#fff!important; display:grid; place-items:center; flex:0 0 auto; box-shadow:0 6px 18px #0758fa40; }
+.da-mic svg { width:26px; height:26px; }
+.da-mic.on { background:#e53838; box-shadow:0 0 0 6px #e5383826; animation:da-pulse 1.4s ease-in-out infinite; }
+@keyframes da-pulse { 50% { box-shadow:0 0 0 12px #e5383812; } }
+.da-form { flex:1; display:flex; align-items:flex-end; gap:6px; background:#fff; border:1px solid #c8d7ec; border-radius:18px; padding:6px 6px 6px 12px; min-height:58px; }
+.da-form textarea { flex:1; border:0; outline:0; resize:none; background:transparent; font:500 14px/1.45 Poppins,system-ui,sans-serif; color:#102159; padding:9px 0; max-height:120px; }
+.da-send { width:42px; height:42px; border-radius:13px; border:0; background:#e6eefb; color:#0758fa!important; display:grid; place-items:center; flex:0 0 auto; }
+.da-send svg { width:19px; height:19px; }
+.da-status { min-height:18px; margin:6px 2px 0; font-size:12.5px; color:#576780; }
+.da-dialog.busy .da-status::before { content:""; display:inline-block; width:10px; height:10px; margin-right:7px; border-radius:50%; border:2px solid #9db8e8; border-top-color:#0758fa; animation:da-spin .8s linear infinite; vertical-align:-1px; }
+@keyframes da-spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) { .da-mic.on,.da-dialog.busy .da-status::before { animation:none; } }
+@media (max-width:480px) { .da-dialog { width:100%; height:100%; max-height:100dvh; border:0; border-radius:0; } .da-body { padding:14px 14px calc(12px + env(safe-area-inset-bottom)); } }
+.dc-tabs button.dc-ai-on { background:#e6eefb; color:#0b4fd6; font-weight:700; font-size:14px; }

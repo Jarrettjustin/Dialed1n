@@ -1,0 +1,1 @@
+# Version 40 — Hiring → Questions: the Question/Message Details panel now floats below the Dialed1n header (rounded card, 440px wide), so its title and × close button are always visible. Esc also closes it.

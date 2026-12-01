@@ -1,0 +1,25 @@
+/* v29: the employee sidebar hosts the shared Training / Onboarding nav
+   (/portal/d1-nav.css), sized down for this page's narrower rail. */
+.d1-emp-side{display:flex;flex-direction:column}
+.d1-emp-side #d1-emp-nav{flex:1;display:flex;flex-direction:column}
+.d1-emp-side .d1nav{flex:1}
+.d1-emp-side .d1g-head{font-size:18px;min-height:56px;gap:12px}
+.d1-emp-side .d1g-ic{width:38px;height:38px;padding:8px}
+.d1-emp-side .d1i{font-size:16px;min-height:46px;gap:12px}
+.d1-emp-side .d1g-boxed .d1i-ic{width:38px;height:38px;padding:8px}
+.d1-emp-side .d1help b{font-size:15px}.d1-emp-side .d1help small{font-size:13px}
+@media(max-width:760px){.d1-emp-side{display:block}}
+.d1-emp-side .hub-nav{display:none!important}
+
+/* v30: header and sidebar are pinned to the window (not to the page), so
+   they never move or leave a gap however far you scroll. */
+@media(min-width:761px){
+  body.employee-page{padding-top:90px}
+  .employee-page .hub-topbar{position:fixed;top:0;left:0;right:0;z-index:40}
+  .employee-page .employee-shell{display:block;margin-left:282px;min-height:calc(100vh - 90px)}
+  .employee-page .employee-sidebar.d1-emp-side{position:fixed;top:90px;bottom:0;left:0;width:282px;height:auto;z-index:30;overflow-y:auto;overscroll-behavior-y:contain}
+}
+@media(min-width:761px) and (max-width:1120px){
+  .employee-page .employee-shell{margin-left:248px}
+  .employee-page .employee-sidebar.d1-emp-side{width:248px}
+}

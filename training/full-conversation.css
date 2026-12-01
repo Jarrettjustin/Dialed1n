@@ -1,0 +1,35 @@
+/* Shared Full conversation training UI; intentionally scoped. */
+.tc-mode-choice{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:12px}
+.tc-mode-button{appearance:none;background:#f7faff;border:1.5px solid #d7e4f5;border-radius:13px;padding:13px 11px;text-align:left;color:#132a52;cursor:pointer;display:flex;flex-direction:column;gap:4px;font-family:inherit}
+.tc-mode-button b{font-size:14px}.tc-mode-button span{font-size:11.5px;line-height:1.3;color:#627c9c}
+.tc-mode-button.selected{background:#eaf3ff;border-color:#0861ed;box-shadow:0 0 0 1px #0861ed inset}
+.tc-mode-button:focus-visible{outline:3px solid #67a5ff;outline-offset:2px}
+.tc-jessica-head{display:flex;align-items:center;gap:12px;margin-bottom:12px;color:#163054}
+.tc-jessica-avatar,.tc-call-avatar{height:44px;width:44px;border-radius:50%;flex-shrink:0;background:linear-gradient(145deg,#8c62e9,#096de5);color:white;display:grid;place-items:center;font-size:19px;font-weight:700}
+.tc-jessica-status{margin:13px 0;font-size:12px;line-height:1.5;padding:11px;border:1px solid #dbe6f5;border-radius:9px;background:#f4f8fe;color:#31537b}
+.tc-full-call{max-width:850px;margin:0 auto;padding-bottom:60px}
+.tc-call-header{display:flex;gap:12px;justify-content:space-between;align-items:center;font-size:12px;font-weight:700;color:#55759e;margin:20px 0 12px}
+.tc-full-call h2{font-size:clamp(24px,3vw,34px);margin-bottom:8px;color:#0d2549}
+.tc-call-description{font-size:14px;line-height:1.6;color:#66809d;max-width:630px}
+.tc-full-call .tr-bar{margin:19px 0 22px}
+.tc-live-pill{display:inline-flex;align-items:center;gap:7px;letter-spacing:.055em;color:#0876dc}
+.tc-live-pill i{width:8px;height:8px;border-radius:50%;background:#1cb86c;box-shadow:0 0 0 4px #dff8ea}
+.tc-call-stage{background:linear-gradient(155deg,#0c2b50,#071b36);border-radius:21px;padding:25px;color:#fff;box-shadow:0 12px 28px #081c3a21}
+.tc-call-person{display:flex;gap:15px;align-items:center;margin-bottom:16px}
+.tc-call-person strong{display:block;font-size:19px;letter-spacing:-.01em}
+.tc-call-person span:not(.tc-call-avatar){display:block;color:#a7bed9;font-size:12px;margin-top:4px}
+.tc-call-avatar{width:58px;height:58px;font-size:23px;background:linear-gradient(145deg,#986bf1,#438fff)}
+.tc-call-sound{display:flex;gap:16px;align-items:center;border:1px solid #ffffff25;border-radius:13px;padding:15px;margin-top:18px;background:#ffffff09}
+.tc-call-sound .playbtn{flex-shrink:0}.tc-call-sound .hint{color:#cfddf4;font-size:12px}
+.tc-call-sound .eq{max-width:250px}
+.tc-call-opening{font-size:14px;color:#d7e4f6;line-height:1.6;margin:6px 0 16px}
+.tc-transcript{border-top:1px solid #ffffff22;padding-top:14px;color:#b6cbe6;font-size:13px}
+.tc-transcript summary{cursor:pointer;color:#d9eaff;font-weight:600}
+.tc-transcript p{padding:8px 0 0;line-height:1.6;white-space:pre-wrap}
+.tc-transcript .help{color:#a7bed9}
+.tc-full-rec{margin-top:17px}
+.tc-full-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
+.tc-call-footnote{margin-top:15px;font-size:12px;line-height:1.5}
+@media(max-width:540px){.tc-mode-choice{grid-template-columns:1fr}.tc-call-stage{padding:19px}.tc-full-actions{flex-wrap:wrap}}
+
+.tc-step-voice{font-size:12px;line-height:1.5;color:#315c83;background:#f0f7ff;border:1px solid #d8e7f8;border-radius:9px;padding:10px 12px;margin-top:12px}

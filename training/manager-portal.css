@@ -1,0 +1,23 @@
+/* v29: the manager rail now hosts the shared Training / Hiring sidebar
+   (/portal/d1-nav.css). These rules only adapt the existing .rail container
+   from manager-hub.css; nothing else on the page changes. */
+.rail.d1-rail-host{display:flex;flex-direction:column;padding:32px 19px 24px;overflow-y:auto}
+.rail.d1-rail-host .brand{display:none}
+.rail.d1-rail-host .d1nav{flex:1 0 auto}
+.rail.d1-rail-host:before{content:'';position:absolute;left:-120px;bottom:-120px;width:330px;height:330px;border-radius:50%;border:1px solid #0e3d6c;pointer-events:none}
+/* Log Out lives in the header; keep the rail copy only in the workspace view
+   where it always was. */
+.hub-home .rail.d1-rail-host .out{display:none}
+.workspace .rail.d1-rail-host{padding-top:110px}
+.workspace .rail.d1-rail-host .out{margin-top:14px}
+@media(max-width:1000px){.rail.d1-rail-host{padding:25px 12px}.workspace .rail.d1-rail-host{padding-top:110px}}
+@media(max-width:700px){.rail.d1-rail-host,.workspace .rail.d1-rail-host{display:block;padding:9px 10px}.rail.d1-rail-host .out,.rail.d1-rail-host:before{display:none}}
+
+/* v30: header pinned to the window (sidebar already is), so neither one
+   moves or leaves a gap however far you scroll. */
+@media(min-width:701px){
+  .shell.hub-home{padding-top:104px}
+  .shell.workspace{padding-top:80px}
+  .shell .manager-top{position:fixed;top:0;left:0;right:0;z-index:40}
+  .rail.d1-rail-host{overscroll-behavior-y:contain}
+}

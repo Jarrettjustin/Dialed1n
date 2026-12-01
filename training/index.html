@@ -1,0 +1,908 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<script src="/portal/d1-session.js?v=51"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Dialed1n Call Training</title>
+<link rel="icon" href="dialed1n-mark.svg?v=21" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="styles.css?v=21" />
+<link rel="stylesheet" href="employee-hub.css?v=26" />
+<link rel="stylesheet" href="/portal/d1-nav.css?v=31" />
+<link rel="stylesheet" href="employee-portal.css?v=30" />
+<link rel="stylesheet" href="full-conversation.css?v=1" />
+<link rel="stylesheet" href="az-practice.css?v=52" />
+<script>
+  window.TCReady = new Promise(function (res, rej) {
+    window.__tcResolve = res; window.__tcReject = rej;
+  });
+</script>
+</head>
+<body class="employee-page">
+
+<header class="topbar hub-topbar">
+  <h1 class="hub-brand"><a href="index.html" aria-label="Dialed1n training dashboard"><svg viewBox="60 218 1600 515" role="img" aria-label="Dialed1n"><image href="transparent-logo.png" x="0" y="0" width="1672" height="941" /></svg></a></h1>
+  <div class="spacer"></div>
+  <span class="hub-header-label">Training dashboard</span>
+  <span class="hub-avatar" id="hubAvatar" aria-hidden="true">JJ</span>
+  <div class="hub-person"><div class="who" id="who"></div><span>Training account</span></div>
+  <button class="hub-signout" id="signout">Log out</button>
+</header>
+
+<div class="employee-shell">
+  <aside class="employee-sidebar d1-emp-side" aria-label="Training sections">
+    <nav class="hub-nav" hidden aria-label="Training tracks">
+      <button type="button" class="hub-nav-btn on" data-track="calling" aria-current="page"><span class="hub-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7l.5 3a2 2 0 0 1-.6 1.8L7 10.2a16 16 0 0 0 6.8 6.8l1.7-2a2 2 0 0 1 1.8-.6l3 .5a2 2 0 0 1 1.7 2z"/></svg></span><span>Calling</span><span class="hub-nav-arrow">→</span></button>
+      <button type="button" class="hub-nav-btn" data-track="objections"><span class="hub-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8A8.5 8.5 0 0 1 12.5 20a8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 12.5 3 8.5 8.5 0 0 1 21 11.5z"/><path d="M9.5 10a3 3 0 0 1 6 0c0 1.8-3 2.2-3 4"/><path d="M12.5 17h.01"/></svg></span><span>Objections</span><span class="hub-nav-arrow">→</span></button>
+      <button type="button" class="hub-nav-btn" data-track="scenarios"><span class="hub-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7c-2.8-2.3-6.6-2.5-10-1.5v14c3.4-1 7.2-.8 10 1.5 2.8-2.3 6.6-2.5 10-1.5v-14c-3.4-1-7.2-.8-10 1.5z"/><path d="M12 7v14"/></svg></span><span>Scenarios</span><span class="hub-nav-arrow">→</span></button>
+    </nav>
+    <!-- Shared Training / Onboarding sidebar (/portal/d1-nav.js). The hidden
+         nav above is the original one; the code below still drives it. -->
+    <div id="d1-emp-nav"></div>
+  </aside>
+
+  <main id="app" class="employee-content">
+    <div class="boot"><div class="box"><div class="sp"></div>
+      <div style="color:#7186a3;font-size:14px">Loading your training…</div></div></div>
+  </main>
+</div>
+
+<script src="/portal/d1-nav.js?v=60"></script>
+<script src="/portal/d1-access.js?v=60"></script>
+<script src="ui.js"></script>
+<script src="recorder.js?v=16"></script>
+<script src="az-speech.js?v=52"></script>
+<script type="module" src="store.js?v=29"></script>
+<script>
+/* Agent-first call rehearsal. The opening line is a virtual first step;
+   existing customer/agent exchanges retain their original order.
+   Recordings and reflection stay in memory until final submission. */
+"use strict";
+
+var app = document.getElementById("app");
+var whoEl = document.getElementById("who");
+
+var me = null, scenarios = [], doneIds = [];
+var view = "home", scenario = null, stepIx = 0, answers = [];
+var activeTrack = /#(calling|objections|scenarios)$/.test(location.hash) ? location.hash.slice(1) : "calling";
+var rec = null, recSeconds = 0;
+var reflection = { section: "", text: "" }, audioToken = 0;
+var custAudio = new Audio(), speaking = false;
+var micSession = null, handsFreeMs = 1500, autoRun = false, practicePaused = false;
+var autoStartTimer = null, phase = "idle", transitionLock = false;
+var voiceStatus = "Listening…";
+var practiceChoice = "individual", azSpeech = null, azProgress = 0, azPhaseText = "";
+
+function isAZ() { return practiceChoice === "az"; }
+function stopAZSpeech() { if (azSpeech) azSpeech.stop(); azSpeech = null; }
+function azModePicker() {
+  return '<section class="az-picker" aria-label="Practice mode"><div class="az-picker-head"><b>Choose how to practice</b><span>Choose a mode to start this exercise</span></div><div class="az-options" role="group" aria-label="Practice layout">' +
+    '<button type="button" class="az-option" data-layout="individual"><span class="az-option-icon">' + TCIcon.file + '</span><span><b>One by one</b><small>Focus on one response at a time.</small></span></button>' +
+    '<button type="button" class="az-option" data-layout="az"><span class="az-option-icon">' + TCIcon.speak + '</span><span><b>A–Z · Full conversation</b><small>Follow the entire script with smart turn-taking.</small></span></button></div><p class="az-picker-note">A–Z uses browser speech recognition, which may use an online speech service. Done Speaking is always available while recording.</p></section>';
+}
+function azUpdate() {
+  if (!isAZ() || view !== "train") return;
+  var status = document.getElementById("azStatus"), text = document.getElementById("azStateText"), meter = document.getElementById("azMeter"), label = document.getElementById("azProgressLabel");
+  var current = phase === "customer" || phase === "buffer";
+  if(status) status.dataset.phase=phase;
+  if(text) text.textContent = current ? (phase === "customer" ? "Client is speaking" : "Your turn is next") : phase === "recording" ? "Your turn · recording" : transitionLock ? "Saving your response" : phase === "preparing" ? "Preparing microphone" : answers[stepIx] ? "Response recorded" : practicePaused ? "Practice paused" : "Ready when you are";
+  if(meter) meter.style.width=azProgress + "%";
+  var play=document.getElementById("play"); if(play)play.disabled=!!rec || transitionLock;
+  if(label) label.textContent=phase === "recording" ? (azPhaseText || "Connecting speech detection…") : current ? "Microphone recognition waits until the client finishes." : "Smart turn detection starts when you record.";
+  var a = document.getElementById("az-agent-" + stepIx), c = document.getElementById("az-client-" + stepIx);
+  if(a) { a.classList.toggle("active",!current && !answers[stepIx]); a.classList.toggle("done",!!answers[stepIx]); var al=a.querySelector("small"); if(al)al.textContent=answers[stepIx]?"Recorded":current?"Up next":"Your turn"; }
+  if(c) { c.classList.toggle("active",current); c.classList.toggle("done",!current && phase!=="idle"); var cl=c.querySelector("small"); if(cl)cl.textContent=current?"Client turn":"Client"; }
+  var thread=document.getElementById("azThread"), target=current?c:a;
+  if(thread && target && thread.dataset.focus !== target.id) { thread.dataset.focus=target.id; var delta=target.getBoundingClientRect().top-thread.getBoundingClientRect().top; if(delta<0 || delta+target.offsetHeight>thread.clientHeight) thread.scrollTop+=delta-12; }
+}
+function startAZSpeech(mine) {
+  stopAZSpeech(); azProgress=0; azPhaseText="Connecting speech detection…"; azUpdate();
+  azSpeech=TCAZSpeech.create({script:scenario.steps[stepIx].script,
+    onStatus:function(state,progress) {
+      if(rec!==mine || !mine.isRecording())return;
+      azProgress=progress;
+      azPhaseText=state==="matched"?"Ending recognized · switching turns…":state==="connecting"?"Connecting speech detection…":state==="permission"?"Speech recognition blocked · use Done Speaking.":state==="unavailable"?"Speech recognition unavailable · use Done Speaking.":progress?"Following your script · " + progress + "% matched":"Listening for your script…";
+      voiceStatus=azPhaseText; var x=document.getElementById("voiceStatus"); if(x)x.textContent=voiceStatus; azUpdate();
+    },onComplete:function(){if(rec===mine && mine.isRecording() && !practicePaused)finishRecording(true);}
+  }); azSpeech.start();
+}
+
+function releaseMic() {
+  stopAZSpeech();
+  if (rec) rec.cancel();
+  rec = null;
+  if (micSession) micSession.close();
+  micSession = null;
+}
+function cancelTake() {
+  stopAZSpeech();
+  if (rec) rec.cancel();
+  rec = null; transitionLock = false;
+}
+function releaseAnswers() {
+  answers.forEach(function (a) { if (a) URL.revokeObjectURL(a.url); });
+}
+function pausePractice() {
+  autoRun = false; practicePaused = true;
+  stopAll();
+  if (rec && rec.isRecording()) finishRecording(false);
+  else if (transitionLock && rec) { rec.advance=false; renderRecorder(); }
+  else { cancelTake(); phase = "paused"; renderRecorder(); }
+  paintPracticeControls();
+}
+function resumePractice() {
+  if (transitionLock) return;
+  autoRun = isAZ() || handsFreeMs > 0; practicePaused = false;
+  if (rec && rec.isRecording()) {
+    rec.setPause(isAZ() ? 0 : handsFreeMs); if(isAZ())startAZSpeech(rec); voiceStatus = "Listening…"; paintPracticeControls(); renderRecorder(); return;
+  }
+  if (answers[stepIx]) { paintPracticeControls(); renderRecorder(); return; }
+  if (stepIx > 0) playCustomer(false); else startRecording();
+  paintPracticeControls();
+}
+function paintPracticeControls() {
+  var b = document.getElementById("practicePause");
+  if (b) { b.textContent = practicePaused ? "Resume" : "Pause"; b.disabled = !isAZ() && !handsFreeMs; }
+}
+function nextStep() {
+  if (rec || transitionLock || view !== "train") return;
+  stopAll();
+  if (stepIx === scenario.steps.length - 1) {
+    releaseMic(); view = "reflection"; render();
+  } else { stepIx++; phase = "idle"; azProgress=0; azPhaseText=""; render(); playCustomer(false); }
+}
+
+
+
+function esc(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function setting(k) {
+  return !scenario || !scenario.settings || scenario.settings[k] !== false;
+}
+
+function eq(on) {
+  var h = [22,60,38,90,50,74,30,96,44,66,26,82,36,58,24,70,40,88,32,54];
+  return '<div class="eq' + (on ? " on" : "") + '">' + h.map(function (v, i) {
+    return '<i style="height:' + v + '%;animation-delay:' + (i * 0.06).toFixed(2) + 's"></i>';
+  }).join("") + '</div>';
+}
+
+/* --------------------------------------------------------------------- */
+
+var onboardingIncluded = false;
+window.TCReady.then(async function (ctx) {
+  me = ctx;
+  var access = await D1Access.trainingPolicy(me);
+  if (!access.training) {
+    if (access.hiringSession) { location.replace("/training/login.html?workspace=training"); return; }
+    app.innerHTML = '<div class="boot"><div class="box"><h3>' + (access.unverified ? "Couldn't verify company access" : "Training is not included") + '</h3><p>' + (access.unverified ? "Reload the page or contact your administrator." : "Ask your administrator to enable the Training add-on.") + '</p><a class="btn lg" href="/training/login.html?signout=1">Sign out</a></div></div>';
+    return;
+  }
+  onboardingIncluded = access.onboarding;
+  paintSharedNav();
+  // Managers/staff belong on the manager portal. Without this, opening the
+  // site link while already signed in as a manager showed the agent page
+  // (only the login page routed by role). Add ?practice=1 to stay here.
+  if (me.isStaff && !/[?&]practice(=|&|$)/.test(location.search)) {
+    location.replace("manager.html");
+    return;
+  }
+  whoEl.textContent = me.name;
+  document.getElementById("hubAvatar").textContent = me.name.split(/\s+/).map(function (s) { return s.charAt(0); }).slice(0, 2).join("").toUpperCase();
+  Array.prototype.forEach.call(document.querySelectorAll(".hub-nav-btn"), function (b) {
+    b.onclick = function () { chooseTrack(b.getAttribute("data-track")); };
+  });
+  document.getElementById("signout").onclick = function () {
+    if ((view === "train" || view === "reflection") && answers.some(Boolean) &&
+        !confirm("Log out? The answers you've recorded won't be sent.")) return;
+    stopAll();
+    releaseMic(); releaseAnswers();
+    Store.signOutNow();
+  };
+  loadHome();
+}, function (err) {
+  if (err && err.code === "signedout") {
+    location.replace("login.html");
+    return;
+  }
+  app.innerHTML = '<div class="boot"><div class="box">' +
+    '<h3>' + (err.code === "signedout" ? "Please sign in" : "Can\u2019t load training") + '</h3>' +
+    '<p>' + esc(err.message) + '</p>' +
+    '<a class="btn lg" href="login.html" style="text-decoration:none">Go to sign in</a></div></div>';
+});
+
+function loadHome() {
+  Promise.all([
+    Store.listScenarios({ publishedOnly: true }),
+    Store.listSubmissions({ mine: true })
+  ]).then(function (r) {
+    scenarios = r[0].filter(function (s) { return (s.steps || []).length; });
+    doneIds = r[1].map(function (s) { return s.scenarioId; });
+    view = "home";
+    render();
+  }).catch(function () {
+    app.innerHTML = '<div class="boot"><div class="box"><h3>Couldn\u2019t load your exercises</h3>' +
+      '<p>Something went wrong reaching the training library. Reload and try again.</p>' +
+      '<button class="btn lg" onclick="location.reload()">Reload</button></div></div>';
+  });
+}
+
+function render() {
+  TCWave.stopAll();
+  paintHubNav();
+  if (view === "home")    return renderHome();
+  if (view === "train")   return isAZ() ? renderAZTrain() : scenario && scenario.practiceMode === 'full' ? renderFullTrain() : renderTrain();
+  if (view === "reflection") return renderReflection();
+  if (view === "sending") return renderSending();
+  if (view === "finish")  return renderFinish();
+}
+
+/* ---- library ---- */
+
+var hubCopy = {
+  calling: {
+    name: "Calling", label: "CALLING PRACTICE", section: "Full Call", kicker: "YOUR PRACTICE LIBRARY",
+    hello: "Ready to sharpen your skills? Let's make every call count.",
+    hero1: "Training today.", hero2: "A stronger tomorrow.",
+    heroDesc: "Master the opening, handle the conversation, and build real confidence one response at a time.",
+    description: "You speak first: record the top agent's opening line, then hear the customer and say what the top agent said next. Redo as often as you like.",
+    empty: "Complete your onboarding to have access to the Training software / Zooms"
+  },
+  objections: {
+    name: "Objections", label: "OBJECTION HANDLING", section: "Answer Their Objection with a Conversation", kicker: "OBJECTION TRAINING",
+    hello: "Turn a difficult moment into your best response.",
+    hero1: "Every objection", hero2: "is an opportunity.",
+    heroDesc: "Stay composed, listen closely, and learn to turn hesitation into a productive conversation.",
+    description: "Choose an objection published by your trainer. Hear the customer's concern, practice the exact agent response, and build confidence with every repetition.",
+    empty: "No objection exercises have been published yet."
+  },
+  scenarios: {
+    name: "Scenarios", label: "REAL-WORLD SCENARIOS", section: "Choose Your Scenario", kicker: "ROLEPLAY TRAINING",
+    hello: "Practice real situations before you meet them on a live call.",
+    hero1: "Practice the moment.", hero2: "Own the outcome.",
+    heroDesc: "Step into realistic conversations, think on your feet, and get more comfortable with every kind of customer.",
+    description: "Work through openings, closing conversations, compliance situations, and other exercises your manager has published.",
+    empty: "No additional scenarios have been published yet."
+  }
+};
+
+function trackForScenario(sc) {
+  var cat = String(sc.category || "").toLowerCase().trim();
+  if (cat.indexOf("objection") !== -1) return "objections";
+  if (cat === "full call" || cat === "full calls" || cat === "calling" || cat === "call") return "calling";
+  return "scenarios";
+}
+
+function paintHubNav() {
+  Array.prototype.forEach.call(document.querySelectorAll(".hub-nav-btn"), function (b) {
+    var on = b.getAttribute("data-track") === activeTrack;
+    b.classList.toggle("on", on);
+    if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  });
+  if (window.D1Nav) D1Nav.setActive(document.getElementById("d1-emp-nav"), "training", activeTrack);
+}
+
+/* Shared sidebar: Training (these three tracks) + Onboarding (the hiring
+   portal's steps, on /hiring/employee/). */
+function paintSharedNav() {
+  var host = document.getElementById("d1-emp-nav");
+  if (!host || !window.D1Nav) return;
+  host.innerHTML = D1Nav.html({ role: "employee", current: "training", active: activeTrack,
+                                onboarding: onboardingIncluded, help: { href: onboardingIncluded ? "/hiring/employee/#help" : "/#contact" } });
+  D1Nav.bind(host, function (group, id) {
+    if (group !== "training") {
+      if ((view === "train" || view === "reflection") && !leave()) return true;
+      return false;
+    }
+    chooseTrack(id);
+    return true;
+  });
+}
+
+function chooseTrack(track) {
+  if (!hubCopy[track] || view === "sending") return;
+  if ((view === "train" || view === "reflection") && !leave()) return;
+  activeTrack = track;
+  view = "home";
+  if (location.hash !== "#" + track) history.replaceState(null, "", "#" + track);
+  render();
+  window.scrollTo(0, 0);
+}
+
+function renderHome() {
+  var c = hubCopy[activeTrack], items = scenarios.filter(function (sc) { return trackForScenario(sc) === activeTrack; });
+  var h = '<div class="wrap hub-home">' +
+    '<div class="hub-crumb"><i></i> TRAINING / ' + esc(c.name.toUpperCase()) + '</div>' +
+    '<div class="hub-greeting"><div><h2>Hi ' + esc(me.name.split(" ")[0]) + ' <span aria-hidden="true">👋</span></h2>' +
+      '<p>' + esc(c.hello) + '</p></div><span class="hub-tracks-pill">' + TCIcon.wand + ' 3 ways to train</span></div>' +
+    '<section class="hub-hero"><div class="hub-hero-copy"><div class="hub-hero-label"><i></i>' + esc(c.label) + '</div>' +
+      '<h3>' + esc(c.hero1) + '<br /><span>' + esc(c.hero2) + '</span></h3><p>' + esc(c.heroDesc) + '</p></div>' +
+      '<div class="hub-hero-visual" aria-hidden="true"><div class="hub-hero-rings"><div class="hub-hero-icon">' +
+        (activeTrack === "scenarios" ? TCIcon.book : activeTrack === "objections" ? TCIcon.speak : TCIcon.head) +
+      '</div></div></div></section>' +
+    '<section class="hub-library"><div class="hub-library-heading"><div><div class="hub-kicker">' + esc(c.kicker) + '</div>' +
+      '<h3>' + esc(c.section) + '</h3></div><span class="hub-count">' + items.length + ' practice ' + (items.length === 1 ? 'set' : 'sets') + '</span></div>' +
+      '<p class="hub-library-description">' + esc(c.description) + '</p>' +
+      '<div class="hub-exercise-grid">';
+
+  if (!items.length) {
+    h += '<div class="hub-no-exercises card"><span>' + TCIcon.book + '</span><strong>' + esc(activeTrack === 'calling' && !onboardingIncluded ? 'No training exercises published yet' : c.empty) + '</strong>' +
+      '<p>' + (activeTrack === "calling" && onboardingIncluded ? 'Your manager can add and publish exercises in the training portal. They will appear here automatically.<br /><br />You can start your onboarding by clicking on the onboarding dropdown tab and clicking 1 Onboarding.' : 'Your manager can add and publish exercises in the training portal. They will appear here automatically.') + '</p></div>';
+  } else {
+    items.forEach(function (sc, i) {
+      var done = doneIds.indexOf(sc.id) !== -1;
+      var icon = activeTrack === 'scenarios' ? TCIcon.book : activeTrack === 'objections' ? TCIcon.speak : TCIcon.head;
+      h += '<button class="exercise hub-exercise" data-id="' + esc(sc.id) + '">' +
+        '<div class="hub-card-top"><span class="hub-card-icon">' + icon + '</span><span class="hub-card-number">' +
+          String(i + 1).padStart(2, '0') + ' / ' + String(items.length).padStart(2, '0') + '</span></div>' +
+        '<div class="grow"><div class="ttl">' + esc(sc.title) + '</div>' +
+        '<div class="sub">' + esc(sc.description || sc.category || 'Training conversation') + '</div></div>' +
+        '<div class="hub-card-footer"><span>' + (sc.steps.length + 1) + ' agent responses' +
+          (done ? ' <span class="hub-complete">· Completed</span>' : '') + '</span>' +
+          '<span class="hub-start">Start practice ' + TCIcon.arrowR + '</span></div></button>';
+    });
+  }
+  h += '</div><div class="hub-privacy">' + TCIcon.circleCheck +
+    '<div><strong>Practice is personal.</strong> Your recordings are kept in this session until you choose to submit your training. Your manager receives your responses only after submission.</div></div></section></div>';
+  app.innerHTML = h;
+  Array.prototype.forEach.call(document.querySelectorAll(".exercise"), function (b) {
+    b.onclick = function () { choosePracticeMode(b.getAttribute("data-id")); };
+  });
+}
+
+function choosePracticeMode(id) {
+  var exercise = scenarios.find(function (item) { return item.id === id; });
+  if (!exercise) return;
+  app.innerHTML = '<div class="wrap hub-home"><button type="button" class="btn" id="practiceBack">Back to practice library</button>' +
+    '<h2 id="practiceTitle" tabindex="-1">' + esc(exercise.title) + '</h2>' + azModePicker() + '</div>';
+  document.getElementById("practiceTitle").focus();
+  document.getElementById("practiceBack").onclick = function () {
+    render();
+    Array.from(app.querySelectorAll(".exercise")).find(function (button) { return button.dataset.id === id; })?.focus();
+  };
+  app.querySelectorAll("[data-layout]").forEach(function (button) {
+    button.onclick = function () {
+      practiceChoice = button.dataset.layout;
+      start(id);
+    };
+  });
+}
+
+function start(id) {
+  scenario = null;
+  scenarios.forEach(function (s) { if (s.id === id) scenario = s; });
+  if (!scenario) return;
+  if (!String(scenario.openingScript || "").trim()) {
+    alert("Your trainer needs to add the agent introduction before this call can start."); return;
+  }
+  if (scenario.steps.length + 1 > 30) {
+    alert("This call exceeds 30 agent responses. Ask your trainer to split it into shorter calls."); return;
+  }
+  scenario = Object.assign({}, scenario, { steps: [
+    { id: "opening", section: "Introduction", script: scenario.openingScript, caption: "", audioPath: "" }
+  ].concat(scenario.steps) });
+  stopAll(); releaseMic(); releaseAnswers();
+  if (scenario.practiceMode === 'full') handsFreeMs = 1300;
+  autoRun = isAZ() || handsFreeMs > 0; practicePaused = false; transitionLock = false; phase = "idle"; azProgress=0; azPhaseText="";
+  reflection = { section: "", text: "" };
+  stepIx = 0;
+  answers = scenario.steps.map(function () { return null; });
+  view = "train";
+  render();
+  if (autoRun) startRecording();
+}
+
+/* ---- the loop ---- */
+
+/* Screen numbering matches the manager's mental model of the call:
+   1 = opening line, 2..n = each client line + agent reply, last = Review. */
+function stepTitle(i) {
+  var st = scenario.steps[i];
+  if (st && st.section && i > 0) return st.section;
+  return i === 0 ? "Opening Line" : "Handle the Response";
+}
+
+function stepHead(num, title, total) {
+  var pct = Math.round((num / total) * 100);
+  return '<div class="tr-head"><h2>' + num + '. ' + esc(title) + '</h2>' +
+      '<span>Step ' + num + ' of ' + total + '</span></div>' +
+    '<div class="tr-bar"><i style="width:' + pct + '%"></i></div>' +
+    '<div class="tr-call">' + esc(scenario.title) + '</div>';
+}
+
+/* Full mode intentionally has no individual-exercise switches or script on screen.
+   The very same recorder, voice activity detector, and submission lifecycle
+   power it, so audio stays private until the trainee submits their call. */
+function renderFullTrain() {
+  var st = scenario.steps[stepIx];
+  var last = stepIx === scenario.steps.length - 1;
+  var canGo = !!answers[stepIx];
+  var total = scenario.steps.length;
+  app.innerHTML = '<div class="wrap tr tc-full-call">' +
+    '<button class="back" id="back">← All exercises</button>' +
+    '<div class="tc-call-header"><span class="tc-live-pill"><i></i> LIVE CALL SIMULATION</span><span>Turn ' + (stepIx + 1) + ' of ' + total + '</span></div>' +
+    '<h2>' + esc(scenario.title) + '</h2>' +
+    '<p class="tc-call-description">A real back-and-forth practice call. You speak as the agent; Jessica speaks only the exact customer transcript your manager entered.</p>' +
+    '<div class="tr-bar"><i style="width:' + Math.round(100 * (stepIx + 1) / total) + '%"></i></div>' +
+    '<div class="tc-call-stage">' +
+      '<div class="tc-call-person"><span class="tc-call-avatar">J</span><div><strong>Jessica</strong><span>' + (stepIx ? (st.audioSource === 'jessica' && st.audioText === String(st.caption || '').trim() ? 'Jessica voice · scripted customer' : 'Browser voice fallback · scripted customer') : 'AI customer · waiting for your introduction') + '</span></div></div>' +
+      (stepIx > 0 ? '<div class="tc-call-sound"><button class="playbtn" id="play" aria-label="Replay client line">' + TCIcon.play + '</button><div><div class="hint" id="hint">Customer response</div>' + eq(false) + '</div></div>' :
+       '<p class="tc-call-opening">You start the call. Speak your opening when the microphone is ready.</p>') +
+      '<details class="tc-transcript"><summary>View this turn’s script (optional)</summary><p>' + esc(st.script || '') + '</p>' +
+      (stepIx ? '<p class="help"><b>Customer transcript:</b> ' + esc(st.caption || '') + '</p>' : '') + '</details>' +
+    '</div>' +
+    '<div class="tr-card tr-rec tc-full-rec" id="reccard"><div class="tr-ct"><span class="tr-ic">' + TCIcon.mic + '</span><div><b id="rectitle">Your turn</b><div class="tr-cs" id="recsub">Speak naturally. The next customer line follows automatically after a brief pause.</div></div></div><div class="recorder" id="rec"></div></div>' +
+    '<div class="tc-full-actions"><button type="button" class="btn ghost" id="practicePause">Pause</button><button type="button" class="btn ghost" id="next"' + (canGo ? '' : ' disabled') + '>' + (last ? 'Review the call' : 'Continue manually') + '</button></div>' +
+    '<p class="help tc-call-footnote">Hands-free is on with a 1.3-second end-of-speech pause. Use “Done Speaking” if your microphone cannot detect pauses. The AI never invents customer lines.</p>' +
+    '</div>';
+  document.getElementById('back').onclick = leave;
+  var play = document.getElementById('play');
+  if (play) play.onclick = function () { playCustomer(true); };
+  document.getElementById('practicePause').onclick = function () { if (practicePaused) resumePractice(); else pausePractice(); };
+  document.getElementById('next').onclick = function () { if (transitionLock || !answers[stepIx]) return; cancelTake(); autoRun = true; practicePaused = false; nextStep(); };
+  paintPracticeControls();
+  renderRecorder();
+}
+
+function renderAZTrain() {
+  var total=scenario.steps.length, last=stepIx===total-1, completed=answers.filter(Boolean).length;
+  var show=setting("showScript"), h='';
+  function line(kind,i,txt) {
+    var current=i===stepIx, done=i<stepIx || (kind==='agent' && !!answers[i]), future=i>stepIx;
+    var content=esc(txt || (kind==='client'?'Customer audio':'No script provided'));
+    if(kind==='agent' && !show)content='Script hidden by your trainer.';
+    else if(kind==='agent' && current && txt) {
+      // Highlight the final two words without altering the script or punctuation.
+      var parts=String(txt).match(/^(.*?)([^\s]+\s+[^\s]+\s*)$/s);
+      if(parts)content=esc(parts[1])+'<span class="az-ending">'+esc(parts[2])+'</span>';
+    }
+    return '<div id="az-'+kind+'-'+i+'" class="az-line '+kind+(done?' done':'')+(future?' future':'')+'"><div class="az-line-label"><span>'+ (kind==='agent'?'AGENT · YOU':'CLIENT') +'</span><small>'+(done?(kind==='agent'?'Recorded':'Complete'):future?'Upcoming':kind==='agent'?'Your turn':'Client')+'</small></div><p>'+content+'</p></div>';
+  }
+  scenario.steps.forEach(function(st,i){if(i)h+=line('client',i,st.caption);h+=line('agent',i,st.script);});
+  app.innerHTML='<div class="wrap tr az-session"><button class="back" id="back">← All exercises</button><div class="az-heading"><div><div class="az-kicker">A–Z / CONVERSATION PRACTICE</div><h2>'+esc(scenario.title)+'</h2><p>One continuous conversation · follow your agent lines and listen to the client.</p></div><span class="az-turn-count">'+completed+' / '+total+' responses recorded</span></div><div class="tr-bar"><i style="width:'+Math.round(completed/total*100)+'%"></i></div>'+
+    '<div class="az-layout"><section class="az-chat"><div class="az-chat-head"><b>Full conversation</b><span>Turn '+(stepIx+1)+' of '+total+'</span></div><div class="az-thread" id="azThread" tabindex="0" aria-label="Full practice script">'+h+'</div><div class="az-dock"><div class="tr-card tr-rec" id="reccard"><div class="tr-ct"><span class="tr-ic">'+TCIcon.mic+'</span><div><b id="rectitle">Your turn</b><div class="tr-cs" id="recsub"></div></div></div><div id="rec" class="recorder"></div></div></div></section>'+
+    '<aside class="az-aside"><section class="az-panel"><h3>Conversation control</h3><div id="azStatus" class="az-status"><i></i><span id="azStateText" role="status">Ready</span></div><div class="az-meter"><i id="azMeter"></i></div><p id="azProgressLabel" class="az-note">Smart turn detection</p>'+
+    (stepIx?'<div class="az-audio"><button class="playbtn" id="play" aria-label="Replay or stop client audio">'+TCIcon.play+'</button><div><div class="hint" id="hint">Client audio</div>'+eq(false)+'</div></div>':'')+
+    '<button class="btn ghost" id="practicePause">Pause</button><button class="btn" id="next"'+(answers[stepIx]?'':' disabled')+'>'+(last?'Review the call':'Continue to next turn')+'</button></section><section class="az-panel"><h3>Smart turn-taking</h3><p>Read your line naturally. The speech recognizer looks for the ending words in context before handing the conversation to the client. Pauses alone never advance A–Z.</p><p>Use <b>Done Speaking</b> if the words are not recognized or if you improvise.</p><p class="az-note">Speech recognition may use your browser provider’s online service. Recorded answers are sent to your manager only when you submit.</p></section></aside></div></div>';
+  document.getElementById('back').onclick=leave;
+  var play=document.getElementById('play'); if(play)play.onclick=function(){playCustomer(true);};
+  document.getElementById('practicePause').onclick=function(){if(practicePaused)resumePractice();else pausePractice();};
+  document.getElementById('next').onclick=function(){if(transitionLock||!answers[stepIx])return;cancelTake();autoRun=true;practicePaused=false;nextStep();};
+  paintPracticeControls(); renderRecorder(); azUpdate();
+}
+
+function renderTrain() {
+  var step = scenario.steps[stepIx];
+  var last = stepIx === scenario.steps.length - 1;
+  var required = setting("requireCompletion");
+  var canGo = answers[stepIx] || !required;
+  var total = scenario.steps.length + 1;          /* + the Review the Call screen */
+
+  app.innerHTML = '<div class="wrap tr">' +
+    '<button class="back" id="back">← All exercises</button>' +
+    stepHead(stepIx + 1, stepTitle(stepIx), total) +
+    '<div class="hf-controls"><label for="handsFree">Hands-free</label>' +
+      '<select id="handsFree"><option value="1500">1.5s pause</option>' +
+      '<option value="2200">2.2s pause (for long scripts)</option><option value="0">Off (Manual)</option></select>' +
+      '<button class="btn ghost" id="practicePause">Pause</button></div>' +
+    '<p class="hf-help">After you speak, a quiet pause finishes your turn. Use 2.2s for longer pauses. You can always click Done Speaking.</p>' +
+
+    (stepIx > 0
+      ? '<div class="tr-card"><div class="tr-ct"><span class="tr-ic">' + TCIcon.speak + '</span>' +
+          '<div><b>Listen to the Customer</b>' + (step.audioPath ? '' : ' <span class="tr-tag">AI Generated Voice</span>') +
+          '<div class="tr-cs">The customer’s next line from the real call.</div></div></div>' +
+        '<div class="listen">' +
+          '<button class="playbtn" id="play" aria-label="Play what the customer says">' + TCIcon.play + '</button>' +
+          '<div style="flex:1;min-width:0"><div class="hint" id="hint">Tap to play</div>' + eq(false) + '</div></div>' +
+        (step.caption ? '<p class="tr-quote">“' + esc(step.caption) + '”</p>' : '') +
+        '</div>'
+      : '') +
+
+    (setting("showScript")
+      ? '<div class="tr-card"><div class="tr-ct"><span class="tr-ic">' + TCIcon.file + '</span>' +
+          '<div><b>Your Script</b> <span class="tr-say">(Say this out loud)</span>' +
+          '<div class="tr-cs">' + (stepIx === 0 ? "You speak first. This is how the top agent opened the call."
+                                                : "What the top agent actually said next.") + '</div></div></div>' +
+        '<div class="script"><p>“' + esc(step.script) + '”</p></div></div>'
+      : '') +
+
+    '<div class="tr-card tr-rec" id="reccard"><div class="tr-ct"><span class="tr-ic">' + TCIcon.mic + '</span>' +
+      '<div><b id="rectitle">Record Your Response</b>' +
+      '<div class="tr-cs" id="recsub">Click the microphone below to record yourself saying the script.</div></div></div>' +
+      '<div class="recorder" id="rec"></div></div>' +
+
+    '<div class="navrow">' +
+      (stepIx > 0 ? '<button class="btn ghost lg" id="prev">Back</button>' : '') +
+      '<div class="spacer"></div>' +
+      '<button class="btn lg" id="next"' + (canGo ? "" : " disabled") + '>' +
+        (last ? "Next: Review the Call" : "Next") + TCIcon.arrowR + '</button>' +
+    '</div></div>';
+
+  document.getElementById("back").onclick = leave;
+  if (document.getElementById("play")) document.getElementById("play").onclick = function () { playCustomer(true); };
+  var mode = document.getElementById("handsFree");
+  mode.value = String(handsFreeMs);
+  mode.onchange = function () {
+    handsFreeMs = Number(this.value);
+    autoRun = false; practicePaused = handsFreeMs > 0;
+    stopAll();
+    if (rec && rec.isRecording()) {
+      autoRun = handsFreeMs > 0; practicePaused = false;
+      rec.setPause(handsFreeMs); // New detector drops the old countdown.
+      voiceStatus = handsFreeMs ? "Listening…" : "Manual — click Done Speaking.";
+    } else { cancelTake(); phase = "idle"; }
+    renderRecorder(); paintPracticeControls();
+  };
+  document.getElementById("practicePause").onclick = function () {
+    if (practicePaused) resumePractice(); else pausePractice();
+  };
+  paintPracticeControls();
+  if (document.getElementById("prev")) {
+    document.getElementById("prev").onclick = function () {
+      autoRun = false; practicePaused = !!handsFreeMs;
+      stopAll(); cancelTake(); stepIx--; phase = "idle"; render();
+    };
+  }
+  document.getElementById("next").onclick = function () {
+    if (transitionLock || (setting("requireCompletion") && !answers[stepIx])) return;
+    cancelTake(); autoRun = handsFreeMs > 0; practicePaused = false; nextStep();
+  };
+
+  renderRecorder();
+}
+
+function renderRecorder() {
+  var box = document.getElementById("rec");
+  if (!box) return;
+  if(isAZ())azUpdate();
+  var card = document.getElementById("reccard");
+  var ttl = document.getElementById("rectitle"), sub = document.getElementById("recsub");
+  var ans = answers[stepIx];
+  function state(cls, t, s) {
+    if (card) card.className = "tr-card tr-rec " + cls;
+    if (ttl) ttl.textContent = t;
+    if (sub) sub.textContent = s;
+  }
+
+  if (rec && rec.isRecording()) {
+    state("live", "Your turn — recording", isAZ() ? "Read your line naturally, or click Done Speaking." : "Say your line. Keep talking to reset the pause timer.");
+    box.innerHTML = '<div class="micwrap"><button class="mic rec" id="mic" aria-label="Done speaking">' +
+      TCIcon.stop + '</button></div>' +
+      '<div class="recstate"><span class="timer" id="tm">' + TCRecorder.clock(recSeconds) + '</span></div>' +
+      '<div class="hf-finish"><button class="btn tr-stop" id="stoprec">Done Speaking</button>' +
+      '<span class="hf-status" id="voiceStatus" role="status">' + esc(voiceStatus) + '</span></div>' +
+      (!isAZ() || setting('allowRerecord') ? '<button class="back" id="restartTake">Re-record this turn</button>' : '');
+    document.getElementById("mic").onclick = function () { finishRecording(isAZ() || autoRun); };
+    document.getElementById("stoprec").onclick = function () { finishRecording(isAZ() || autoRun); };
+    if(document.getElementById("restartTake")) document.getElementById("restartTake").onclick = function () { clearAnswer(true); };
+    return;
+  }
+
+  if (rec || phase === "customer" || phase === "buffer" || transitionLock) {
+    var msg = phase === "customer" ? "Listen to the customer…" : phase === "buffer" ? "Your turn in a moment…" :
+      transitionLock ? "Saving your response…" : "Getting microphone ready — stay quiet briefly…";
+    state("", "Practice in progress", msg);
+    box.innerHTML = '<p class="hf-status" role="status">' + esc(msg) + '</p>';
+    return;
+  }
+  if (ans) {
+    state("got", "Your Response", "Listen back. Delete or re-record it, or press Next.");
+    box.innerHTML = '<div class="playback" id="pb"></div>' +
+      (setting("allowRerecord")
+        ? '<div class="tr-acts">' +
+          '<button class="btn ghost" id="del">' + TCIcon.trash + 'Delete</button>' +
+          '<button class="btn blueline" id="redo">' + TCIcon.redo + 'Re-record</button></div>'
+        : '<span class="saved">' + TCIcon.check + ' Saved</span>');
+    document.getElementById("pb").appendChild(TCWave.create({
+      seed: "ans" + stepIx + ans.seconds, duration: ans.seconds,
+      getUrl: function () { return ans.url; }
+    }));
+    if (document.getElementById("redo")) {
+      document.getElementById("redo").onclick = function () { clearAnswer(true); };
+      document.getElementById("del").onclick  = function () { clearAnswer(false); };
+    }
+    return;
+  }
+
+  state("", "Record Your Response", practicePaused ? "Practice paused. Resume or click the microphone to record this turn." : "Click the microphone below to record yourself saying the script.");
+  box.innerHTML = isAZ() ? '<button class="btn az-start-record" id="mic">'+TCIcon.mic+' Start speaking</button>' : '<div class="micwrap"><button class="mic" id="mic" aria-label="Start recording">' + TCIcon.mic + '</button></div>';
+  document.getElementById("mic").onclick = function(){if(isAZ()){autoRun=true;practicePaused=false;paintPracticeControls();}startRecording();};
+}
+
+/* ---- customer audio ---- */
+
+function playCustomer(replay) {
+  if (view !== "train" || stepIx === 0) return;
+  var wasPlaying = phase === "customer" || phase === "buffer";
+  if (replay) { autoRun = isAZ() && !wasPlaying; practicePaused = isAZ() ? wasPlaying : !!handsFreeMs; }
+  stopAll(); cancelTake();
+  if (wasPlaying && replay) { phase = "paused"; renderRecorder(); paintPracticeControls(); return; }
+  custAudio = new Audio(); // Isolate late media events from an earlier replay.
+  var step = scenario.steps[stepIx], token = audioToken, finished = false, fallback = false;
+  var hint = document.getElementById("hint"), btn = document.getElementById("play");
+  phase = "customer"; renderRecorder(); paintPracticeControls();
+  function busy(on) {
+    if (token !== audioToken) return;
+    var bars = document.querySelector(".eq");
+    if (bars) bars.className = "eq" + (on ? " on" : "");
+    if (hint) hint.textContent = on ? "Playing customer response" : "Tap to replay";
+    if (btn) btn.innerHTML = on ? TCIcon.stop : TCIcon.play;
+  }
+  function complete() {
+    if (token !== audioToken || finished) return;
+    finished = true; speaking = false; busy(false);
+    phase = "buffer"; renderRecorder();
+    autoStartTimer = setTimeout(function () {
+      autoStartTimer = null;
+      if (token !== audioToken || view !== "train") return;
+      phase = "idle";
+      if (autoRun && !practicePaused && (isAZ() || handsFreeMs) && !answers[stepIx]) startRecording();
+      else renderRecorder();
+    },250);
+  }
+  function failed() {
+    if (token !== audioToken || finished) return;
+    finished = true; speaking = false; busy(false); phase = "idle";
+    autoRun = false; practicePaused = !!handsFreeMs;
+    if (hint) hint.textContent = "Playback could not start. Tap Play to retry, or record your response manually.";
+    renderRecorder(); paintPracticeControls();
+  }
+  function robot() {
+    if (token !== audioToken || finished || fallback) return;
+    fallback = true;
+    custAudio.onended = custAudio.onerror = null;
+    try { custAudio.pause(); } catch (e) {}
+    if (!("speechSynthesis" in window) || !String(step.caption || "").trim()) { failed(); return; }
+    var u = new SpeechSynthesisUtterance(step.caption);
+    u.lang = "en-US"; u.rate = 0.96;
+    if (scenario.practiceMode === 'full') {
+      /* Never claim the browser's voice is the licensed Jessica voice. */
+      var voices = window.speechSynthesis.getVoices();
+      u.voice = voices.find(function (v) { return /^en[-_]US/i.test(v.lang) && /female|samantha|ava|aria|jenny|zira/i.test(v.name); }) ||
+                voices.find(function (v) { return /^en[-_]US/i.test(v.lang); }) || null;
+      if (hint) hint.textContent = 'Browser voice fallback (Jessica not generated)';
+    }
+    speaking = true; busy(true);
+    u.onend = complete; u.onerror = failed;
+    try { window.speechSynthesis.speak(u); } catch (e) { failed(); }
+  }
+  /* Full mode always reads the exact saved customer caption; an uploaded
+     recording of a different conversation is not safe to substitute. */
+  if (scenario.practiceMode === 'full' && !(step.audioSource === 'jessica' && step.audioText === String(step.caption || '').trim())) {
+    robot(); return;
+  }
+  if (!step.audioPath) { robot(); return; }
+  if (hint) hint.textContent = "Loading customer audio…";
+  Store.audioUrl(step.audioPath).then(function (url) {
+    if (token !== audioToken) return;
+    if (!url) { robot(); return; }
+    custAudio.src = url;
+    custAudio.onended = complete; custAudio.onerror = robot;
+    custAudio.play().then(function () { if (!finished && !fallback) busy(true); }).catch(function (e) {
+      if (e && e.name === "NotAllowedError") failed(); else robot();
+    });
+  }).catch(robot);
+}
+
+function stopAll() {
+  stopAZSpeech();
+  audioToken++;
+  if (autoStartTimer) clearTimeout(autoStartTimer);
+  autoStartTimer = null;
+  custAudio.onended = custAudio.onerror = null;
+  try { custAudio.pause(); custAudio.currentTime = 0; } catch (e) {}
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  speaking = false;
+  var bars = document.querySelector(".eq"), hint = document.getElementById("hint"), btn = document.getElementById("play");
+  if (bars) bars.className = "eq";
+  if (hint) hint.textContent = "Tap to replay";
+  if (btn) btn.innerHTML = TCIcon.play;
+  TCWave.stopAll();
+}
+
+/* ---- recording ---- */
+function finishRecording(advance) {
+  if (!rec || !rec.isRecording() || transitionLock) return;
+  transitionLock = true; phase = "saving";
+  stopAZSpeech();
+  rec.advance = !!advance;
+  rec.stop(); renderRecorder();
+}
+function startRecording() {
+  if (rec || transitionLock || view !== "train") return;
+  stopAll();
+  if (!micSession) micSession = TCRecorder.createSession();
+  var answerIx = stepIx, mine;
+  var next = document.getElementById("next");
+  if (next) next.disabled = true;
+  recSeconds = 0; phase = "preparing"; voiceStatus = "Listening…"; azProgress=0; azPhaseText="";
+  mine = TCRecorder.create({
+    session: micSession, pauseMs: !isAZ() && autoRun && !practicePaused ? handsFreeMs : 0,
+    onStart: function () { if (rec !== mine) return; phase = "recording"; renderRecorder(); if(isAZ())startAZSpeech(mine); },
+    onTick: function (s) {
+      if (rec !== mine) return;
+      recSeconds = s;
+      var x = document.getElementById("tm"); if (x) x.textContent = TCRecorder.clock(s);
+    },
+    onStatus: function (status) {
+      if (rec !== mine) return;
+      voiceStatus = status.state === "quiet" ? "Finishing in " + (Math.ceil(status.remainingMs/100)/10).toFixed(1) + "s…" :
+        status.state === "voice" ? "Voice detected…" : status.state === "unavailable" ? "Auto-detection unavailable — click Done Speaking." : "Listening…";
+      var x = document.getElementById("voiceStatus"); if (x && x.textContent !== voiceStatus) x.textContent = voiceStatus;
+    },
+    onSilence: function () { if (rec === mine) finishRecording(true); },
+    onStop: function (blob, secs) {
+      if (rec !== mine || view !== "train" || stepIx !== answerIx) return;
+      if (answers[answerIx]) URL.revokeObjectURL(answers[answerIx].url);
+      answers[answerIx] = {blob:blob,url:URL.createObjectURL(blob),seconds:secs};
+      var advance = mine.advance && (isAZ() || (autoRun && !practicePaused && handsFreeMs));
+      if(advance && isAZ()){autoRun=true;practicePaused=false;}
+      rec = null; transitionLock = false; phase = "idle";
+      var n = document.getElementById("next"); if (n) n.disabled = false;
+      if (advance) nextStep(); else renderRecorder();
+    },
+    onError: function (msg) {
+      if (rec !== mine) return;
+      stopAZSpeech();
+      rec = null; transitionLock = false; phase = "idle"; autoRun = false; practicePaused = !!handsFreeMs;
+      if (micSession) micSession.close(); micSession = null;
+      render(); alert(msg);
+    }
+  });
+  rec = mine; renderRecorder(); mine.start();
+}
+function clearAnswer(thenRecord) {
+  autoRun = false; practicePaused = !!handsFreeMs;
+  stopAll(); cancelTake(); phase = "idle";
+  var a = answers[stepIx];
+  if (a) URL.revokeObjectURL(a.url);
+  answers[stepIx] = null;
+  if (setting("requireCompletion")) {
+    var n = document.getElementById("next"); if (n) n.disabled = true;
+  }
+  renderRecorder(); paintPracticeControls();
+  if (thenRecord) { if(isAZ()){autoRun=true;practicePaused=false;paintPracticeControls();} startRecording(); }
+}
+
+/* ---- leaving and sending ---- */
+
+function leave() {
+  if ((answers.some(Boolean) || rec) &&
+      !confirm("Leave this exercise? The answers you've recorded won't be sent.")) return false;
+  stopAll();
+  releaseMic(); releaseAnswers();
+  transitionLock = false; autoRun = false; phase = "idle"; answers = [];
+  view = "home";
+  render();
+  return true;
+}
+
+var REFLECT_MAX = 2000;
+
+function renderReflection() {
+  var total = scenario.steps.length + 1;
+  app.innerHTML = '<div class="wrap tr">' +
+    '<button class="back" id="returnTop">← Back to call</button>' +
+    stepHead(total, "Review the Call", total) +
+    '<div class="tr-card"><div class="tr-ct"><span class="tr-ic purple">' + TCIcon.bulb + '</span>' +
+      '<div><b class="purple">What would you do differently?</b>' +
+      '<div class="tr-cs">After practicing this call, what would you change about how you handled it? Be honest and specific.</div></div></div>' +
+      '<textarea id="reflectionText" maxlength="' + REFLECT_MAX + '" style="min-height:170px" placeholder="Type your thoughts here…">' +
+        esc(reflection.text) + '</textarea>' +
+      '<div class="tr-count" id="rcount">' + reflection.text.length + '/' + REFLECT_MAX + '</div>' +
+      '<div class="field" style="margin:4px 0 0"><label for="reflectionSection">Which part of the call? (optional)</label>' +
+      '<select id="reflectionSection"><option value="whole">Whole call</option>' +
+      scenario.steps.map(function (st, i) { return '<option value="' + i + '">Part ' + (i + 1) + ' — ' + esc(st.section || (i === 0 ? "Introduction" : "Agent response")) + '</option>'; }).join("") +
+      '</select></div>' +
+      '<p class="tr-private">Your manager receives your recordings and this reflection. Other new hires can’t see it.</p>' +
+    '</div>' +
+    '<button class="btn lg tr-submit" id="sendReflection">Submit Training</button>' +
+    '<div style="text-align:center;margin-top:12px"><button class="back" id="returnCall" style="margin:0">Back to call</button></div>' +
+    '</div>';
+  var section = document.getElementById("reflectionSection");
+  section.value = reflection.section || "whole";
+  section.onchange = function () { reflection.section = this.value; };
+  document.getElementById("reflectionText").oninput = function () {
+    reflection.text = this.value;
+    document.getElementById("rcount").textContent = this.value.length + "/" + REFLECT_MAX;
+  };
+  document.getElementById("returnCall").onclick = document.getElementById("returnTop").onclick =
+    function () { view = "train"; render(); };
+  document.getElementById("sendReflection").onclick = function () {
+    if (!reflection.text.trim()) { alert("Write what you would do differently before submitting."); return; }
+    if (!reflection.section) reflection.section = "whole";
+    submit();
+  };
+}
+
+function submit() {
+  var recorded = [], map = [];
+  answers.forEach(function (a, i) { if (a) { recorded.push(a); map.push(i); } });
+
+  if (!recorded.length) { alert("Record at least one answer before sending."); return; }
+  if (setting("requireCompletion") && recorded.length !== answers.length) {
+    alert("Record every part before sending.");
+    return;
+  }
+
+  /* Steps the trainee skipped shouldn't leave holes in what the manager
+     reads, so send the scenario trimmed to the parts actually answered. */
+  var ix = reflection.section === "whole" ? -1 : Number(reflection.section);
+  var selected = scenario.steps[ix];
+  var trimmed = { id: scenario.id, title: scenario.title,
+                  reflection: { section: ix === -1 ? "Whole call" : "Part " + (ix + 1) + " — " + (selected.section || "Agent response"),
+                    stepId: selected ? selected.id : "", text: reflection.text.trim() },
+                  steps: map.map(function (i) { return Object.assign({}, scenario.steps[i], { responseNumber: i + 1 }); }) };
+
+  stopAll(); releaseMic();
+  view = "sending";
+  render();
+
+  Store.submitScenario(trimmed, recorded, function (done, total) {
+    var x = document.getElementById("upcount");
+    if (x) x.textContent = "Sending answer " + Math.min(done + 1, total) + " of " + total;
+  }).then(function () {
+    answers.forEach(function (a) { if (a) { try { URL.revokeObjectURL(a.url); } catch (e) {} } });
+    if (doneIds.indexOf(scenario.id) === -1) doneIds.push(scenario.id);
+    answers = [];
+    view = "finish";
+    render();
+  }).catch(function (err) {
+    view = "reflection";
+    render();
+    /* Only claim a clean slate if the sweep actually succeeded. If Storage
+       refused the cleanup deletes, say the plain version instead of a
+       reassurance that isn't true. */
+    var clean = !err || err.cleanedUp !== false;
+    alert(clean
+      ? "Your answers didn't send, and nothing was left half-uploaded. " +
+        "Check your connection and press send again \u2014 your recordings are still here."
+      : "Your answers didn't send. Check your connection and press send again \u2014 " +
+        "your recordings are still here. Some audio may have been left on the server; " +
+        "your manager can clear it.");
+  });
+}
+
+function renderSending() {
+  app.innerHTML = '<div class="wrap"><div class="card uploading"><div class="sp"></div>' +
+    '<p id="upcount">Sending your answers</p>' +
+    '<p style="margin-top:6px">Don\u2019t close this page.</p></div></div>';
+}
+
+function renderFinish() {
+  app.innerHTML = '<div class="wrap"><div class="card finish">' +
+    '<div class="tr-burst"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>' +
+      '<div class="big">' + TCIcon.check + '</div></div>' +
+    '<h2>Training Submitted!</h2>' +
+    '<p>Your responses and reflection have been sent to your manager.</p>' +
+    '<div class="tr-mgr"><span class="tr-ic">' + TCIcon.users + '</span>' +
+      '<span>A sales manager will contact you soon to review your training and provide feedback.</span></div>' +
+    '<button class="btn lg tr-submit" id="more">Return to Dashboard</button>' +
+    '<div class="tr-great"><b>Great job! <span class="tr-heart">' + TCIcon.heart + '</span></b>' +
+      '<span>We’re excited to see your progress!</span></div>' +
+    '</div></div>';
+  document.getElementById("more").onclick = function () { view = "home"; render(); };
+}
+
+if ("speechSynthesis" in window) window.speechSynthesis.getVoices();
+
+window.addEventListener("pagehide", function () { stopAll(); releaseMic(); });
+window.addEventListener("pageshow", function (e) {
+  if (e.persisted && view === "train") {
+    autoRun = false; practicePaused = isAZ() || !!handsFreeMs; transitionLock = false; phase = "idle"; render();
+  }
+});
+window.addEventListener("beforeunload", function (e) {
+  if (((view === "train" || view === "reflection") && (answers.some(Boolean) || rec)) || view === "sending") {
+    e.preventDefault(); e.returnValue = "";
+  }
+});
+</script>
+</body>
+</html>

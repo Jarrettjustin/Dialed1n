@@ -1,0 +1,1 @@
+# Version 39 — Separate saved logins: the Unlock box remembers the email used for each workspace (Hiring vs Training — email only, never the password), starts with that email, and after a successful unlock asks the browser to save that login. Chrome then offers the Hiring password for the Hiring email. The unlock box is also never rebuilt while you're typing.

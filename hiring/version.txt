@@ -1,0 +1,2 @@
+build 46.0
+usage tracking + monthly limits per company (admin console: Company usage & AI cost); DirectMe AI assistant for managers (talk or type: message one person, a group by ID prefix, everyone, or start a call)

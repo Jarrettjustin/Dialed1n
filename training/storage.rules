@@ -1,0 +1,140 @@
+rules_version = '2';
+
+// ===========================================================================
+// Call Training — complete Cloud Storage rules for a dedicated training
+// project.
+//
+// This is a WHOLE FILE. Select all in the console editor and paste over.
+//   Firebase Console -> Storage -> Rules -> Publish
+//
+// Storage has to be turned on first: Console -> Storage -> Get started.
+// Pick a region close to your users; it can't be changed afterwards.
+//
+// Layout:
+//   training/{teamId}/scenarios/{scenarioId}/{file}          customer audio
+//   training/{teamId}/submissions/{uid}/{submissionId}/{file}  what a rep said
+//
+// Storage rules may read at most TWO Firestore documents per evaluation.
+// The rules below use exactly two — me() and submissionWasWritten(). Don't
+// add a third lookup or every read starts failing.
+// ===========================================================================
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // ---- helpers -------------------------------------------------------
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // The person making the request. Cross-service read into Firestore —
+    // Storage has no idea what a role is on its own.
+    function me() {
+      return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function myRole() {
+      return me().get('role', '');
+    }
+
+    function iAmActive() {
+      return signedIn() && me().get('status', 'active') != 'disabled';
+    }
+
+    // Lowercased, and 'manager' accepted alongside 'employer' — matches
+    // isTrainer() in firestore.rules. Keep the two lists identical.
+    function iAmTrainer() {
+      return iAmActive()
+             && myRole().lower() in
+                ['employer', 'manager', 'provider', 'admin'];
+    }
+
+    function myTeamIs(teamId) {
+      return me().get('teamId', '') != '' && me().get('teamId', '') == teamId;
+    }
+
+    // Does a submission document exist for this folder? Used to tell an
+    // orphan (upload landed, document never written) apart from a real,
+    // submitted answer. This is the SECOND and last Firestore lookup.
+    function submissionWasWritten(submissionId) {
+      return firestore.exists(
+        /databases/(default)/documents/trainingSubmissions/$(submissionId));
+    }
+
+    // Recordings only, 25 MB ceiling. The audio/ prefix is checked with a
+    // regex rather than an allowlist because browsers differ on what they
+    // label a recording — Safari says audio/mp4, Chrome audio/webm — and
+    // audio carries none of the script-injection surface that keeps
+    // image/svg+xml out of document rules elsewhere.
+    function isAudioUpload() {
+      return request.resource.size <= 25 * 1024 * 1024
+             && request.resource.contentType.matches('^audio/.*');
+    }
+
+    // ---- customer audio for the exercises -------------------------------
+    // Anyone on the team can play it — trainees have to hear it, that is
+    // the exercise. Only trainers can add, replace or remove it.
+
+    match /training/{teamId}/scenarios/{scenarioId}/{fileName} {
+
+      allow get: if signedIn() && iAmActive() && myTeamIs(teamId);
+
+      allow create, update: if signedIn() && iAmTrainer() && myTeamIs(teamId)
+                            && isAudioUpload();
+
+      // Replacing audio orphans the old clip, so trainers can clear it up.
+      allow delete: if signedIn() && iAmTrainer() && myTeamIs(teamId);
+
+      allow list: if false;
+    }
+
+    // ---- what the new hire recorded -------------------------------------
+    // The trainee writes into their own folder and nowhere else. They can
+    // play their own answers back; their trainers can play anyone's on the
+    // team. No update: a submitted answer is not rewritable, which is what
+    // makes it worth listening to.
+
+    match /training/{teamId}/submissions/{uid}/{submissionId}/{fileName} {
+
+      allow create: if signedIn() && iAmActive()
+                    && request.auth.uid == uid
+                    && myTeamIs(teamId)
+                    && isAudioUpload();
+
+      // Team scoping wraps BOTH branches, not just the trainer one.
+      allow get: if signedIn() && iAmActive() && myTeamIs(teamId)
+                 && (request.auth.uid == uid || iAmTrainer());
+
+      allow update: if false;
+
+      // Two ways audio here gets deleted, and they are not the same thing.
+      //
+      // A trainer deleting a submission in the manager portal removes its
+      // recordings with it. That is a deliberate act on a real submission.
+      //
+      // A trainee sweeping up after a failed send is different. Answer 3
+      // fails, answers 1 and 2 are already in the bucket, and no document
+      // was ever written — so those two files are garbage and the trainee's
+      // own browser is what deletes them. That has to be allowed or the
+      // cleanup silently does nothing.
+      //
+      // But "the trainee may delete their own recordings" on its own would
+      // let them gut a submission you haven't listened to yet. So the
+      // trainee branch is narrowed to exactly the orphan case: their own
+      // folder, AND no submission document exists for it.
+      allow delete: if signedIn() && iAmActive() && myTeamIs(teamId)
+                    && (iAmTrainer()
+                        || (request.auth.uid == uid
+                            && !submissionWasWritten(submissionId)));
+
+      allow list: if false;
+    }
+
+    // Everything else stays closed. This must remain LAST — anything below
+    // it is unreachable, and anything it precedes it will swallow.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

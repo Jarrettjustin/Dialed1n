@@ -1,0 +1,762 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<script src="/portal/d1-session.js?v=51"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Sign in — Dialed1n Training</title>
+<link rel="icon" href="dialed1n-mark.svg?v=21" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Caveat:wght@600&display=swap" rel="stylesheet" />
+<style>
+/* ===========================================================================
+   Sign-in. Deliberately self-contained: it loads before anyone is
+   authenticated, so it shares nothing with the two apps behind it and
+   carries its own styles rather than pulling in their sheet.
+   ========================================================================= */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+:root {
+  --brand:      #1668dc;
+  --brand-dk:   #1257bb;
+  --brand-lt:   #3d9bff;
+  --ink:        #0f1f38;
+  --muted:      #64748b;
+  --line:       #dfe5ee;
+  --red:        #dc2626;
+}
+
+html, body {
+  margin: 0; padding: 0; min-height: 100%;
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--ink); background: #f4f7fb;
+  -webkit-font-smoothing: antialiased;
+}
+button { font-family: inherit; cursor: pointer; }
+:focus-visible { outline: 3px solid #a9cbff; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+.split { display: grid; grid-template-columns: 1fr 1fr; min-height: 100vh; }
+
+/* ---- left panel ------------------------------------------------------ */
+
+.pitch {
+  background:
+    radial-gradient(900px 600px at 12% 8%, rgba(61,155,255,.20), transparent 60%),
+    linear-gradient(150deg, #071a35 0%, #0a2247 45%, #0b3a72 100%);
+  background-color: #0a2247;
+  color: #fff;
+  padding: 58px 56px;
+  display: flex; flex-direction: column;
+  position: relative; overflow: hidden;
+}
+.pitch::after {
+  content: ""; position: absolute; right: -140px; bottom: -160px;
+  width: 420px; height: 420px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(61,155,255,.16), transparent 68%);
+}
+
+.logo { display: flex; align-items: center; gap: 14px; margin-bottom: 62px; }
+.logo .mk { width: 62px; height: 62px; flex: none; }
+.logo .wd { font-size: 34px; font-weight: 800; letter-spacing: -1.2px; line-height: 1; }
+.logo .wd .me { color: var(--brand-lt); }
+.logo .tag {
+  font-size: 9.5px; font-weight: 600; letter-spacing: 2.1px;
+  color: #a8c4e8; margin-top: 6px;
+}
+
+.pitch h1 {
+  margin: 0 0 20px; font-size: 44px; line-height: 1.12;
+  font-weight: 800; letter-spacing: -1.4px;
+}
+.pitch h1 span { color: var(--brand-lt); display: block; }
+.pitch .lede {
+  margin: 0 0 44px; font-size: 16px; line-height: 1.65; color: #bed3ee; max-width: 34ch;
+}
+
+.feat { display: flex; align-items: center; gap: 17px; margin-bottom: 26px; position: relative; z-index: 1; }
+.feat .ic {
+  width: 48px; height: 48px; flex: none; border-radius: 50%;
+  border: 1.5px solid rgba(126,178,247,.42);
+  background: rgba(30,90,170,.28);
+  display: grid; place-items: center; color: var(--brand-lt);
+}
+.feat .ic svg { width: 21px; height: 21px; }
+.feat .t { font-size: 16px; font-weight: 700; letter-spacing: -.2px; }
+.feat .s { font-size: 13.5px; color: #a9c3e4; margin-top: 2px; }
+
+.slog {
+  margin-top: auto; padding-top: 40px; position: relative; z-index: 1;
+  font-family: Caveat, cursive; font-size: 34px; color: var(--brand-lt);
+}
+.slog::after {
+  content: ""; display: block; width: 210px; height: 2px; margin-top: 2px;
+  background: linear-gradient(90deg, var(--brand-lt), rgba(61,155,255,0));
+}
+
+/* ---- right panel ----------------------------------------------------- */
+
+.formside {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 46px 40px; background: #f4f7fb;
+}
+.card {
+  background: #fff; border-radius: 18px; width: 100%; max-width: 430px;
+  padding: 44px 42px; box-shadow: 0 4px 30px rgba(15, 35, 75, .07);
+}
+.card h2 {
+  margin: 0 0 10px; font-size: 30px; font-weight: 800;
+  letter-spacing: -.9px; text-align: center;
+}
+.card .sub {
+  margin: 0 0 30px; font-size: 14px; line-height: 1.6;
+  color: var(--muted); text-align: center;
+}
+
+label.fl { display: block; font-size: 13.5px; font-weight: 600; margin-bottom: 8px; }
+.inp { position: relative; margin-bottom: 19px; }
+.inp .lead {
+  position: absolute; left: 15px; top: 50%; transform: translateY(-50%);
+  color: #9aa8bd; pointer-events: none;
+}
+.inp .lead svg { width: 17px; height: 17px; display: block; }
+.inp input {
+  width: 100%; padding: 14px 15px 14px 45px;
+  font-size: 14.5px; font-family: inherit; color: var(--ink);
+  border: 1px solid var(--line); border-radius: 10px; background: #fff;
+  transition: border-color .12s, box-shadow .12s;
+}
+.inp input::placeholder { color: #9aa8bd; }
+.inp input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(22,104,220,.10); }
+.inp input.bad { border-color: #f0a5a5; }
+.inp.pw input { padding-right: 46px; }
+.peek {
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+  width: 32px; height: 32px; border: none; background: none; color: #9aa8bd;
+  display: grid; place-items: center; border-radius: 7px;
+}
+.peek:hover { color: var(--brand); }
+.peek svg { width: 18px; height: 18px; }
+
+.row {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; margin-bottom: 24px; flex-wrap: wrap;
+}
+.check { display: flex; align-items: center; gap: 9px; font-size: 13.5px; color: #46586f; cursor: pointer; }
+.check input { width: 17px; height: 17px; accent-color: var(--brand); cursor: pointer; margin: 0; }
+.link { font-size: 13.5px; font-weight: 600; color: var(--brand); background: none; border: none; padding: 0; }
+.link:hover { text-decoration: underline; }
+
+.primary {
+  width: 100%; padding: 15px; border: none; border-radius: 10px;
+  background: var(--brand); color: #fff; font-size: 15px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center; gap: 9px;
+  transition: background .13s;
+}
+.primary:hover:not(:disabled) { background: var(--brand-dk); }
+.primary:disabled { opacity: .6; cursor: not-allowed; }
+.primary svg { width: 17px; height: 17px; }
+
+.or { display: flex; align-items: center; gap: 14px; margin: 24px 0; }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.or span { font-size: 12px; font-weight: 600; color: #9aa8bd; }
+
+.google {
+  width: 100%; padding: 14px; border: 1px solid var(--line); border-radius: 10px;
+  background: #fff; color: var(--ink); font-size: 14.5px; font-weight: 600;
+  display: flex; align-items: center; justify-content: center; gap: 11px;
+}
+.google:hover:not(:disabled) { background: #f8fafd; border-color: #c9d5e6; }
+.google:disabled { opacity: .6; cursor: not-allowed; }
+.google svg { width: 19px; height: 19px; }
+
+.foot { margin: 26px 0 0; text-align: center; font-size: 13.5px; color: var(--muted); }
+.foot a { color: var(--brand); font-weight: 600; text-decoration: none; }
+.foot a:hover { text-decoration: underline; }
+
+.legal { margin-top: 26px; text-align: center; font-size: 12px; color: #93a2b8; }
+.legal a { color: #93a2b8; text-decoration: none; margin: 0 9px; }
+.legal a:hover { color: var(--brand); }
+.legal .cr { margin-top: 9px; }
+
+.msg {
+  border-radius: 10px; padding: 12px 15px; font-size: 13px; line-height: 1.6;
+  margin-bottom: 20px; display: none;
+}
+.msg.show { display: block; }
+.msg.err { background: #fef2f2; border: 1px solid #f6c9c9; color: #9c1c1c; }
+.msg.ok  { background: #edfbf3; border: 1px solid #a9e5c4; color: #0a6b3d; }
+
+.gate { display: grid; place-items: center; min-height: 100vh; }
+.gate .sp {
+  width: 34px; height: 34px; border: 3px solid #dde5f0; border-top-color: var(--brand);
+  border-radius: 50%; animation: sp .8s linear infinite;
+}
+@keyframes sp { to { transform: rotate(360deg) } }
+
+@media (max-width: 940px) {
+  .split { grid-template-columns: 1fr; }
+  .pitch { padding: 38px 28px 44px; }
+  .pitch h1 { font-size: 32px; }
+  .pitch .lede { margin-bottom: 30px; }
+  .logo { margin-bottom: 34px; }
+  .feat { margin-bottom: 18px; }
+  .feat .ic { width: 42px; height: 42px; }
+  .slog { padding-top: 26px; font-size: 28px; }
+  .card { padding: 34px 26px; box-shadow: none; }
+  .formside { padding: 30px 18px 50px; }
+}
+@media (max-width: 400px) { .card { padding: 28px 20px; } }
+.logo-lockup { max-width: 100%; }
+.logo .dialed1n-logo { display: block; width: 216px; max-width: 100%; height: auto; }
+.logo .tag { margin-top: 10px; }
+.pitch .lede { max-width: 46ch; }
+.lede-result { display: block; margin-top: 10px; color: #e4efff; font-weight: 600; }
+
+/* ---- v33: admin login → "DirectMe admin" screen ---- */
+.adm{position:fixed;inset:0;z-index:50;display:none;align-items:center;justify-content:center;padding:24px;background:radial-gradient(ellipse at 40% 0%,#eaf1ff 0,#f5f8fd 55%,#f7f9fc 100%);font-family:inherit}
+.adm.show{display:flex}
+.adm-box{width:100%;max-width:520px;text-align:center}
+.adm-logo{width:92px;height:92px;display:block;margin:0 auto 6px;object-fit:contain}
+.adm-name{font-size:34px;font-weight:800;letter-spacing:-1px;color:#0d1b3e;margin:0 0 26px}
+.adm h2{font-size:38px;line-height:1.12;letter-spacing:-1.4px;color:#0d1b3e;margin:0 0 16px}
+.adm p{font-size:17px;line-height:1.55;color:#5b6b86;margin:0 auto 22px;max-width:440px}
+.adm-go,.adm-out{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;height:62px;border-radius:14px;font-family:inherit;font-weight:700;font-size:19px;line-height:1;cursor:pointer;text-decoration:none;box-sizing:border-box}
+.adm-go{background:linear-gradient(180deg,#3f7cf3,#2f63e3);color:#fff;border:0;box-shadow:0 10px 24px #2f63e340;margin-bottom:16px}
+.adm-out{background:#fff;color:#2f63e3;border:1.5px solid #2f63e3}
+.adm-out svg{width:22px;height:22px}
+.adm-alt[hidden]{display:none}
+.adm-alt{display:inline-block;margin-top:14px;font-size:14.5px;color:#2f63e3;text-decoration:none;font-weight:600}
+.adm small{display:block;margin-top:18px;font-size:15px;color:#5b6b86}
+.adm small b{font-weight:500;color:#33415c;margin-left:6px}
+@media(max-width:520px){.adm h2{font-size:30px}.adm-name{font-size:28px}}
+</style>
+</head>
+<body>
+
+<div id="gate" class="gate"><div class="sp"></div></div>
+
+<!-- Shown when the Hiring login entered is the platform admin. -->
+<div class="adm" id="adminScreen" role="dialog" aria-modal="true" aria-labelledby="admTitle">
+  <div class="adm-box">
+    <img class="adm-logo" src="/hiring/logo.png" alt="" width="92" height="92" />
+    <div class="adm-name">DirectMe</div>
+    <h2 id="admTitle">This login opens the admin portal</h2>
+    <p>This account is an administrator. Accounts, companies and the Training add-on are managed in the admin portal.</p>
+    <a class="adm-go" id="admGo" href="/hiring/">Open the admin portal</a>
+    <a class="adm-out" href="login.html?signout=1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>Sign out</a>
+    <a class="adm-alt" id="admTraining" href="manager.html" hidden>Go to Dialed1n Training instead</a>
+    <small>Signed in as<b id="admWho"></b></small>
+  </div>
+</div>
+
+<div class="split" id="page" style="display:none">
+
+  <!-- ---------------------------------------------------------------- -->
+  <div class="pitch">
+    <div class="logo">
+      <div class="logo-lockup">
+        <img class="dialed1n-logo" src="dialed1n-logo.svg?v=21" alt="Dialed1n" width="216" height="66" />
+        <div class="tag">CLONE YOUR BEST. FASTER MASTERY.</div>
+      </div>
+    </div>
+
+    <h1>Training Today<span>A Stronger Tomorrow</span></h1>
+    <p class="lede">New hires master every different obstacle and objection by reading the exact words your top agents use to close—while our AI clones the client.<br /><span class="lede-result">Word for word. Winning mindset. Predictable results.</span></p>
+
+    <div class="feat">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round" stroke-linejoin="round"><path d="M3 5.5A1.5 1.5 0 014.5 4H10a2.5 2.5 0 012.5 2.5V20a2 2 0 00-2-2H4.5A1.5 1.5 0 013 16.5z"/><path d="M21 5.5A1.5 1.5 0 0019.5 4H14a2.5 2.5 0 00-2.5 2.5V20a2 2 0 012-2h5A1.5 1.5 0 0021 16.5z"/></svg></div>
+      <div><div class="t">Real-World Scenarios</div><div class="s">Learn from the best</div></div>
+    </div>
+    <div class="feat">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 15a3.5 3.5 0 003.5-3.5v-6a3.5 3.5 0 10-7 0v6A3.5 3.5 0 0012 15z"/><path d="M18.5 11.5a1 1 0 10-2 0 4.5 4.5 0 01-9 0 1 1 0 10-2 0 6.5 6.5 0 005.5 6.42V21a1 1 0 102 0v-3.08a6.5 6.5 0 005.5-6.42z"/></svg></div>
+      <div><div class="t">Isolate where to improve</div><div class="s">Write word-for-word coaching on what to say and let them practice it 10X until it’s dialed in</div></div>
+    </div>
+    <div class="feat">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round"><path d="M5 20V12M12 20V5M19 20v-6"/></svg></div>
+      <div><div class="t">Manager Insights</div><div class="s">Track progress and performance</div></div>
+    </div>
+    <div class="feat">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 00-3-3.87"/></svg></div>
+      <div><div class="t">More Confidence</div><div class="s">Deliver a better experience for your clients</div></div>
+    </div>
+
+    <div class="slog">People. Practice. Progress.</div>
+  </div>
+
+  <!-- ---------------------------------------------------------------- -->
+  <div class="formside">
+    <div class="card">
+      <h2>Welcome Back</h2>
+      <p class="sub">Sign in to your Dialed1n account to access your training dashboard.</p>
+
+      <div class="msg" id="msg" role="alert"></div>
+      <a id="hiringFallback" hidden style="display:block;margin:0 0 12px;color:#1463d8;font-weight:600" href="/hiring/employer/">Continue to Hiring instead →</a>
+      <style>#hiringFallback[hidden]{display:none!important}</style>
+
+      <label class="fl" for="email">Email</label>
+      <div class="inp">
+        <span class="lead"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><path d="M3 7l9 6 9-6"/></svg></span>
+        <input id="email" type="email" inputmode="email" autocomplete="username"
+               placeholder="Enter your email" />
+      </div>
+
+      <label class="fl" for="pw">Password</label>
+      <div class="inp pw">
+        <span class="lead"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="10.5" width="16" height="10" rx="2.5"/><path d="M8 10.5V7a4 4 0 018 0v3.5"/></svg></span>
+        <input id="pw" type="password" autocomplete="current-password"
+               placeholder="Enter your password" />
+        <button class="peek" id="peek" type="button" aria-label="Show password">
+          <svg id="peekIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7-10-7-10-7z"/>
+            <circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/></svg>
+        </button>
+      </div>
+
+      <div class="row">
+        <label class="check"><input type="checkbox" id="remember" checked /> Remember me</label>
+        <button class="link" id="forgot" type="button">Forgot password?</button>
+      </div>
+
+      <button class="primary" id="signin" type="button">Sign In
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+          stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
+      </button>
+
+      <div class="or"><span>OR</span></div>
+
+      <button class="google" id="google" type="button">
+        <svg viewBox="0 0 48 48" aria-hidden="true">
+          <path fill="#4285F4" d="M45.1 24.5c0-1.6-.1-3.2-.4-4.7H24v9h11.9c-.5 2.8-2.1 5.1-4.4 6.7v5.6h7.1c4.2-3.8 6.5-9.5 6.5-16.6z"/>
+          <path fill="#34A853" d="M24 46c5.9 0 10.9-2 14.6-5.3l-7.1-5.6c-2 1.3-4.5 2.1-7.5 2.1-5.8 0-10.7-3.9-12.4-9.1H4.3v5.8C8 41.3 15.4 46 24 46z"/>
+          <path fill="#FBBC05" d="M11.6 28.1c-.5-1.3-.7-2.7-.7-4.1s.3-2.8.7-4.1v-5.8H4.3A22 22 0 002 24c0 3.6.9 6.9 2.3 9.9l7.3-5.8z"/>
+          <path fill="#EA4335" d="M24 10.8c3.2 0 6.1 1.1 8.4 3.3l6.3-6.3C34.9 4.2 29.9 2 24 2 15.4 2 8 6.7 4.3 14.1l7.3 5.8c1.7-5.2 6.6-9.1 12.4-9.1z"/>
+        </svg>
+        Continue with Google
+      </button>
+
+      <p class="foot">Don't have an account?
+        <a href="mailto:support@truecare.com?subject=Dialed1n%20training%20access">Contact your administrator.</a>
+      </p>
+    </div>
+
+    <div class="legal">
+      <a href="#">Privacy Policy</a>|<a href="#">Terms of Service</a>|<a href="#">Support</a>
+      <div class="cr">&copy; <span id="yr"></span> Dialed1n. All rights reserved.</div>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+/* ===========================================================================
+   Sign-in logic.
+
+   Firebase Auth proves WHO someone is. It does not say what they may do —
+   that comes from users/{uid} in Firestore, same as everywhere else on this
+   platform. So after a successful sign-in we read the profile and route:
+
+     employer / admin / provider  -> manager.html
+     anything else, still active  -> index.html
+
+   A working password with no profile, no team, or a disabled status is a
+   real state and gets a real message. It is not a login failure and should
+   not be reported as one — the person's credentials were fine, their access
+   isn't set up.
+   ========================================================================= */
+
+import { initializeApp, getApp, getApps }
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {
+  getAuth, onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signInWithCustomToken,
+  GoogleAuthProvider, sendPasswordResetEmail, signOut,
+  setPersistence, browserLocalPersistence, browserSessionPersistence
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFirestore, doc, getDoc }
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { FIREBASE_CONFIG as FB } from "./firebase-config.js";
+
+
+const app = getApps().length ? getApp() : initializeApp(FB);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+const $ = id => document.getElementById(id);
+$("yr").textContent = new Date().getFullYear();
+
+/* ===========================================================================
+   One sign-in for Training AND Hiring.
+
+   Training lives in Firebase project ai-training-12b27 (this page's app).
+   Hiring (TeamFlow CRM, onboarding portal, DirectMe) lives in project
+   directme-d5216. A Firebase session is stored per project, so this page
+   signs the person into BOTH at once: Training here, Hiring through a hidden
+   same-origin frame (/hiring/sso.html) whose default app is the Hiring
+   project — the same storage slot the Hiring pages read, so they open
+   already signed in.
+
+   Hiring is best-effort. If it fails (no Hiring account, a different
+   password there) Training still signs in exactly as before, and the Hiring
+   pages ask once when opened (?connect=hiring).
+   ========================================================================= */
+function qparam(k) {
+  try { return new URLSearchParams(location.search || "").get(k) || ""; } catch (e) { return ""; }
+}
+const NEXT = (function () { const n = qparam("next"); return /^\/hiring\//.test(n) ? n : ""; })();
+const CONNECT_HIRING = qparam("connect") === "hiring";
+let SIGNOUT_PENDING = qparam("signout") === "1";
+/* v51: why this browser was signed out (d1-session.js). */
+const SIGNOUT_WHY = qparam("why");
+const WHY_TEXT = {
+  updated: "Dialed1n was just updated, so everyone was signed out. Please sign in again.",
+  mismatch: "This browser was signed in to Training and Hiring as two different people, so both were signed out. Please sign in again."
+};
+const HIRING_HOME = { employer: "/hiring/employer/", admin: "/hiring/employer/", employee: "/hiring/employee/#step-1" };
+
+let bridgeP = null, bridgeSeq = 0;
+function hiringBridge() {
+  if (bridgeP) return bridgeP;
+  bridgeP = new Promise((resolve, reject) => {
+    const f = document.createElement("iframe");
+    f.src = "/hiring/sso.html?v=60";
+    f.title = "Hiring sign-in";
+    f.setAttribute("aria-hidden", "true");
+    f.tabIndex = -1;
+    f.style.cssText = "position:absolute;width:1px;height:1px;border:0;left:-9999px;top:-9999px";
+    const t = setTimeout(() => { bridgeP = null; reject(new Error("bridge timeout")); }, 9000);
+    window.addEventListener("message", function ready(e) {
+      if (e.origin !== location.origin || e.source !== f.contentWindow || !e.data || e.data.type !== "d1-sso-ready") return;
+      window.removeEventListener("message", ready);
+      clearTimeout(t);
+      resolve(f.contentWindow);
+    });
+    document.body.appendChild(f);
+  });
+  return bridgeP;
+}
+async function hiringCall(op, data) {
+  const w = await hiringBridge();
+  const id = ++bridgeSeq;
+  return new Promise((resolve) => {
+    const t = setTimeout(() => { window.removeEventListener("message", on); resolve({ ok: false, code: "timeout" }); }, 12000);
+    function on(e) {
+      if (e.origin !== location.origin || e.source !== w || !e.data || e.data.type !== "d1-sso-reply" || e.data.id !== id) return;
+      window.removeEventListener("message", on);
+      clearTimeout(t);
+      resolve(e.data);
+    }
+    window.addEventListener("message", on);
+    w.postMessage(Object.assign({ type: "d1-sso", id: id, op: op }, data || {}), location.origin);
+  });
+}
+function safeHiring(op, data) {
+  return hiringCall(op, data).catch(() => ({ ok: false, code: "unavailable" }));
+}
+/* Platform admin → the DirectMe admin screen, then the admin portal. */
+function showAdmin(email, trainingUser) {
+  $("admWho").textContent = email || "";
+  if (trainingUser) $("admTraining").hidden = false;
+  $("gate").style.display = "none";
+  $("adminScreen").classList.add("show");
+  $("admGo").focus();
+}
+
+/* Training add-on: a Hiring account the admin ticked "Training" on opens
+   Training with its Hiring login. The server checks the add-on and hands
+   back a one-time token for the Training project. */
+let addonError = "";
+async function trainingFromAddon(hiring) {
+  addonError = "";
+  if (!hiring || !hiring.ok || !hiring.trainingAddon) return null;
+  try {
+    const t = await hiringCall("idtoken");
+    if (!t || !t.ok) { addonError = "Hiring session could not be verified. Sign in again."; return null; }
+    const r = await fetch("/.netlify/functions/training-addon", {
+      method: "POST", headers: { Authorization: "Bearer " + t.token, "Content-Type": "application/json" }, body: "{}" });
+    const b = await r.json().catch(() => ({}));
+    if (!r.ok || !b.token) { addonError = b.error || "Training service returned HTTP " + r.status + "."; return null; }
+    const c = await signInWithCustomToken(auth, b.token);
+    return c.user;
+  } catch (e) { addonError = "Training sign-in failed" + (e && e.code ? " (" + e.code + ")" : "") + ". Ask your administrator to check the Training Firebase connection."; return null; }
+}
+
+function hiringDest(h) {
+  if (!h || !h.ok || h.onboardingAddon === false) return "";
+  if (NEXT) return NEXT;
+  return HIRING_HOME[h.role] || "";
+}
+
+function say(text, kind) {
+  const m = $("msg");
+  m.textContent = text;
+  m.className = "msg show " + (kind || "err");
+}
+function clearSay() { $("msg").className = "msg"; $("hiringFallback").hidden = true; }
+function showAddonFailure(hiring, reason) {
+  if (hiring && hiring.ok && hiring.role === "employee" && hiringDest(hiring)) {
+    location.replace(hiringDest(hiring));
+    return;
+  }
+  show(); busy(false);
+  say("Your Hiring login is valid and includes Training, but Training could not open. " + (reason || addonError || "Check the Training connection and try again."));
+  const link = $("hiringFallback"); link.href = hiringDest(hiring); link.hidden = !hiringDest(hiring);
+}
+
+function busy(on) {
+  $("signin").disabled = on;
+  $("google").disabled = on;
+  $("signin").firstChild.textContent = on ? "Signing in… " : "Sign In";
+}
+
+function show() {
+  $("gate").style.display = "none"; $("page").style.display = "grid";
+  /* Warm up the Hiring bridge while the person types. */
+  try { if (typeof document.createElement === "function") hiringBridge().catch(() => {}); } catch (e) {}
+}
+
+/* Where does this account belong? */
+async function route(user, hiring) {
+  /* Sent here from a Hiring page: go back there once Hiring is signed in. */
+  if (NEXT && hiringDest(hiring)) { location.replace(NEXT); return; }
+  if (hiring && hiring.ok && !hiring.admin && !hiring.trainingAddon) {
+    await signOut(auth);
+    const dest = hiringDest(hiring);
+    if (dest) { location.replace(dest); return; }
+    show(); busy(false); say("Your company has no active add-ons. Contact your administrator."); return;
+  }
+  /* No usable Training profile, but a Hiring account worked: open Hiring. */
+  const fallback = async (message) => {
+    if (hiring && hiring.trainingAddon && !hiring._addonTried) {
+      hiring._addonTried = true;
+      await signOut(auth);
+      const u = await trainingFromAddon(hiring);
+      if (u) return route(u, hiring);
+    }
+    if (hiring && hiring.ok && hiring.trainingAddon) { await signOut(auth); showAddonFailure(hiring, addonError || message); return; }
+    const dest = hiringDest(hiring);
+    if (dest) { await signOut(auth); location.replace(dest); return; }
+    await signOut(auth);
+    show();
+    say(message);
+    busy(false);
+  };
+  let p = null;
+  try {
+    const snap = await getDoc(doc(db, "users", user.uid));
+    p = snap.exists() ? snap.data() : null;
+  } catch (e) {
+    return fallback("Signed in, but your profile couldn't be loaded. Tell your administrator.");
+  }
+
+  if (!p) {
+    return fallback("That account doesn't have a Dialed1n profile yet. Ask your administrator to set it up.");
+  }
+  if ((p.status || "active") === "disabled") {
+    return fallback("This account has been switched off. Contact your administrator.");
+  }
+  if (!p.teamId) {
+    return fallback("This account isn't attached to a company yet. Ask your administrator to assign it.");
+  }
+
+  if (hiring && hiring.ok && !hiring.admin && hiring.teamId && String(p.teamId).trim().toUpperCase() !== String(hiring.teamId).trim().toUpperCase()) {
+    return fallback("The Training and Hiring profiles belong to different companies. Ask your administrator to correct the Team ID; no data has been moved.");
+  }
+  /* Same tolerance as store.js — see the note there. */
+  const role = String(p.role || "").trim().toLowerCase();
+  const staff = ["employer", "manager", "provider", "admin"].indexOf(role) !== -1;
+  if (!staff && hiring && hiring.ok && hiring.role === "employee" && hiringDest(hiring)) {
+    location.replace(hiringDest(hiring));
+    return;
+  }
+  location.replace(staff ? "manager.html" : "index.html");
+}
+
+/* Already signed in? Skip the form entirely.
+   ?signout=1   came from a Log out button: end BOTH sessions, show the form.
+   ?connect=hiring  a Hiring page needs its session: show the form even if
+                    Training is still signed in. */
+let firstAuth = true;
+onAuthStateChanged(auth, async user => {
+  /* Only the state found when the page opens is handled here; a sign-in
+     made with the form routes itself. */
+  if (!firstAuth) return;
+  firstAuth = false;
+  if (SIGNOUT_PENDING) {
+    SIGNOUT_PENDING = false;
+    try { if (user) await signOut(auth); } catch (e) {}
+    await safeHiring("signout");
+    try { history.replaceState(null, "", location.pathname); } catch (e) {}
+    show();
+    if (WHY_TEXT[SIGNOUT_WHY]) say(WHY_TEXT[SIGNOUT_WHY], "ok");
+    return;
+  }
+  if (user && CONNECT_HIRING) {
+    /* Already in Training: if Hiring is signed in too, go back; otherwise
+       open Training (Hiring stays locked until unlocked). */
+    const h = await safeHiring("status");
+    if (hiringDest(h)) { location.replace(hiringDest(h)); return; }
+    route(user, h);
+    return;
+  }
+  const h = await safeHiring("status");
+  if (!user) {
+    if (h && h.ok && !h.admin && h.onboardingAddon === false && h.trainingAddon) {
+      h._addonTried = true;
+      const viaAddon = await trainingFromAddon(h);
+      if (viaAddon) { await route(viaAddon, h); return; }
+      showAddonFailure(h); return;
+    }
+    show(); return;
+  }
+  const sameAccount = h.ok && !h.admin && user.email && h.email &&
+    user.email.trim().toLowerCase() === h.email.trim().toLowerCase();
+  await route(user, sameAccount ? h : null);
+});
+
+/* ---- email + password ---- */
+
+async function doSignIn() {
+  const email = $("email").value.trim();
+  const pw = $("pw").value;
+
+  $("email").classList.remove("bad");
+  $("pw").classList.remove("bad");
+
+  if (!email) { $("email").classList.add("bad"); $("email").focus(); say("Enter your email."); return; }
+  if (!pw)    { $("pw").classList.add("bad");    $("pw").focus();    say("Enter your password."); return; }
+
+  clearSay();
+  busy(true);
+  try {
+    /* Remember me decides whether the session survives closing the tab. */
+    const remember = $("remember").checked;
+    await setPersistence(auth, remember ? browserLocalPersistence : browserSessionPersistence);
+    const hiringP = safeHiring("password", { email: email, password: pw, remember: remember });
+    let cred = null, trainErr = null;
+    try { cred = await signInWithEmailAndPassword(auth, email, pw); }
+    catch (err) {
+      trainErr = err;
+      /* v51: whoever was signed in to Training before is not the person
+         signing in now. Leaving them signed in is how a browser ended up as
+         one person in Training and another in Hiring. */
+      try { if (auth.currentUser) await signOut(auth); } catch (e2) {}
+    }
+    const hiring = await hiringP;
+    if (hiring && hiring.ok && hiring.admin) { busy(false); showAdmin(email, !!cred); return; }
+    /* v38: a Training login always opens Training, even when this page was
+       reached from a Hiring page. Hiring just stays locked in the sidebar
+       until it's unlocked with the Hiring login. */
+    try { if (cred) localStorage.setItem("d1_login_email_training", email); if (hiring && hiring.ok) localStorage.setItem("d1_login_email_hiring", email); } catch (e) {}
+    if (hiring && hiring.ok && hiring.trainingAddon && (!NEXT || hiring.onboardingAddon === false)) {
+      hiring._addonTried = true;
+      if (auth.currentUser) await signOut(auth);
+      const viaAddon = await trainingFromAddon(hiring);
+      if (viaAddon) { await route(viaAddon, hiring); return; }
+      showAddonFailure(hiring); return;
+    }
+    if (cred) { await route(cred.user, hiring); return; }
+    const dest = hiringDest(hiring);
+    if (dest) { location.replace(dest); return; }
+    throw trainErr;
+  } catch (e) {
+    busy(false);
+    const c = e && e.code;
+    if (c === "auth/invalid-email") say("That doesn't look like a valid email address.");
+    else if (c === "auth/too-many-requests")
+      say("Too many attempts. Wait a few minutes, or reset your password.");
+    else if (c === "auth/network-request-failed")
+      say("Couldn't reach the server. Check your connection and try again.");
+    else if (c === "auth/user-disabled") say("This account has been disabled.");
+    else
+      /* Firebase deliberately returns the same code for a wrong password and
+         an unknown email, so the message can't be more specific without
+         telling a stranger which addresses have accounts. */
+      say("Email or password is incorrect.");
+  }
+}
+
+$("signin").onclick = doSignIn;
+["email", "pw"].forEach(id => {
+  $(id).onkeydown = e => { if (e.key === "Enter") doSignIn(); };
+});
+
+/* ---- show / hide password ---- */
+
+$("peek").onclick = () => {
+  const f = $("pw");
+  const hidden = f.type === "password";
+  f.type = hidden ? "text" : "password";
+  $("peek").setAttribute("aria-label", hidden ? "Hide password" : "Show password");
+  $("peekIcon").innerHTML = hidden
+    ? '<path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>'
+    : '<path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/>';
+  f.focus();
+};
+
+/* ---- forgot password ---- */
+
+$("forgot").onclick = async () => {
+  const email = $("email").value.trim();
+  if (!email) { $("email").focus(); say("Type your email above first, then press this."); return; }
+  try {
+    await sendPasswordResetEmail(auth, email);
+    /* Say the same thing whether or not the address exists — otherwise this
+       button becomes a way to find out who has an account here. */
+    say("If that address has an account, a reset link is on its way. Check spam.", "ok");
+  } catch (e) {
+    if (e && e.code === "auth/invalid-email") say("That doesn't look like a valid email address.");
+    else say("Couldn't send the reset email. Try again in a moment.");
+  }
+};
+
+/* ---- Google ---- */
+
+$("google").onclick = async () => {
+  clearSay();
+  busy(true);
+  try {
+    const remember = $("remember").checked;
+    await setPersistence(auth, remember ? browserLocalPersistence : browserSessionPersistence);
+    const cred = await signInWithPopup(auth, new GoogleAuthProvider());
+    /* Hand the same Google sign-in to Hiring — no second popup. */
+    let hiring = { ok: false };
+    try {
+      const g = GoogleAuthProvider.credentialFromResult(cred);
+      if (g && (g.accessToken || g.idToken))
+        hiring = await safeHiring("google", { accessToken: g.accessToken || "", idToken: g.idToken || "", remember: remember });
+    } catch (e) {}
+    if (hiring && hiring.ok && hiring.admin) { busy(false); showAdmin(cred.user.email, false); return; }
+    if (hiring && hiring.ok && hiring.trainingAddon && (!NEXT || hiring.onboardingAddon === false)) {
+      hiring._addonTried = true;
+      await signOut(auth);
+      const viaAddon = await trainingFromAddon(hiring);
+      if (viaAddon) { await route(viaAddon, hiring); return; }
+      showAddonFailure(hiring); return;
+    }
+    await route(cred.user, hiring);
+  } catch (e) {
+    busy(false);
+    const c = e && e.code;
+    if (c === "auth/popup-closed-by-user" || c === "auth/cancelled-popup-request") clearSay();
+    else if (c === "auth/operation-not-allowed")
+      say("Google sign-in isn't switched on for this project yet. " +
+          "Use your email and password, or ask your administrator to enable it.");
+    else if (c === "auth/popup-blocked")
+      say("Your browser blocked the popup. Allow popups for this site, or sign in with email.");
+    else if (c === "auth/unauthorized-domain")
+      say("This web address isn't on the project's approved list for Google sign-in yet.");
+    else say("Google sign-in didn't work. Use your email and password instead.");
+  }
+};
+</script>
+</body>
+</html>

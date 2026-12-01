@@ -1,0 +1,63 @@
+# Netlify security headers for the Hiring (DirectMe) pages under /hiring/.
+# Scoped to /hiring/* so the public website and Training pages behave
+# exactly as they did before the merge.
+#
+# Netlify serves this automatically once the file sits in the deploy
+# root, same folder as index.html. Nothing to configure.
+#
+# Check it worked:  curl -sI https://YOURSITE.netlify.app | grep -i -E 'strict|content-security|x-content'
+
+/hiring/*
+  # Force HTTPS for two years, including subdomains. Netlify already
+  # redirects http->https; this stops the first request even being made.
+  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
+
+  # Don't let a browser second-guess a Content-Type. Matters most for
+  # the documents employees upload.
+  X-Content-Type-Options: nosniff
+
+  # Send the origin to other sites, the full path only to ourselves —
+  # so a Firebase Storage URL never leaks in a Referer header.
+  Referrer-Policy: strict-origin-when-cross-origin
+
+  # Manual Hiring calls use same-origin microphone and audio playback.
+  # (browsing-topics opts out of Google's Topics API.)
+  Permissions-Policy: accelerometer=(), autoplay=(self), browsing-topics=(), camera=(), display-capture=(), encrypted-media=(), fullscreen=(self), geolocation=(), gyroscope=(), magnetometer=(), microphone=(self), midi=(), payment=(), usb=(), xr-spatial-tracking=()
+
+  # Superseded by frame-ancestors below, kept for older browsers.
+  X-Frame-Options: SAMEORIGIN
+
+  # ---- Content-Security-Policy -------------------------------------
+  #
+  # 'unsafe-inline' on script-src is unavoidable here: the three apps
+  # ship as inline <script> bundles, and a static Netlify deploy has no
+  # server to stamp a per-request nonce. Everything else is locked to a
+  # named host, so an injected <script src> still has nowhere to load
+  # from and nowhere to phone home to.
+  #
+  # Deliberately NOT present: 'unsafe-eval'. Checked — no bundle calls
+  # eval() or new Function(). If you add a library that does, it will
+  # break loudly rather than silently widening this.
+  #
+  # If you add a CDN or a new Google API, add its host here or the
+  # browser will block it and the console will tell you exactly which
+  # directive complained.
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://cdn.jsdelivr.net https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://www.gstatic.com https://firebasestorage.googleapis.com https://*.firebasestorage.app https://*.googleusercontent.com; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firebasestorage.googleapis.com https://*.firebasestorage.app https://storage.googleapis.com https://firebaseinstallations.googleapis.com https://www.googleapis.com https://apis.google.com https://www.google-analytics.com https://region1.google-analytics.com; frame-src 'self' https://directme-d5216.firebaseapp.com https://apis.google.com https://firebasestorage.googleapis.com https://*.firebasestorage.app; media-src 'self' blob: mediastream:; worker-src 'self' blob: https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; upgrade-insecure-requests
+
+# The rules files are documentation, not something a browser should run.
+/hiring/*.rules
+  Content-Type: text/plain; charset=utf-8
+  X-Robots-Tag: noindex
+
+# Force an actual download instead of Safari's in-browser Quick Look
+# preview. The HTML `download` attribute alone doesn't work on iOS
+# Safari for PDFs -- Safari renders them itself regardless of the
+# attribute -- so the browser has to be told via this response header
+# instead. Content-Disposition: attachment is honored everywhere,
+# including iOS.
+/hiring/employee/uplines/aetna-termination-form.pdf
+  Content-Disposition: attachment; filename="Aetna Termination Form.pdf"
+
+# v51: per-deploy stamp read by portal/d1-session.js; must never be cached.
+/d1-build.json
+  Cache-Control: no-store

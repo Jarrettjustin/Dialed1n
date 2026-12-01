@@ -1,0 +1,4 @@
+# Hiring (DirectMe) routes. Everything else is served as-is.
+/hiring/approvals/*   /hiring/approvals/index.html   200
+/hiring/onboarding    /hiring/index.html             200
+/hiring/onboarding/   /hiring/index.html             200

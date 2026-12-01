@@ -1,0 +1,212 @@
+/* ===========================================================================
+   d1-hiring-shell.css — Dialed1n look for the Hiring pages.
+   Only active when d1-hiring-shell.js has mounted (body.d1-shell), so the
+   original page still works if that script is ever removed.
+   Selectors start with body.d1-shell to outrank the apps' own <style> tags,
+   which load later in the document.
+   ========================================================================= */
+
+body.d1-shell{font-family:Arial,Helvetica,sans-serif}
+body.d1-shell #dm-signout{display:none!important}
+
+/* ---------------- shared crumb (HIRING / TASKS) ---------------- */
+body.d1-shell [data-d1-crumb]::before{content:attr(data-d1-crumb);display:flex;align-items:center;gap:15px;font:700 13px/1.5 Arial,Helvetica,sans-serif;letter-spacing:2.6px;color:#647da8;
+  background:linear-gradient(90deg,#00d6e6,#005dff) left center/25px 4px no-repeat;padding-left:40px;border-radius:4px}
+
+/* ====================== Manager: TeamFlow CRM ====================== */
+body.d1-employer .tf-root{display:block;background:transparent;font-family:Arial,Helvetica,sans-serif}
+body.d1-employer .tf-root>.side{display:none!important}
+body.d1-employer .tf-root>.main{margin-left:326px;min-height:calc(100vh - 104px);background:radial-gradient(ellipse at 68% 4%,#fff 0,#f3faff 65%,#edf7ff 100%)}
+body.d1-employer .tf-root>.main>.topbar{background:transparent;border:0;padding:30px 40px 0 48px;gap:10px;flex-wrap:wrap}
+body.d1-employer .tf-root>.main>.topbar::before{margin-right:auto}
+body.d1-employer .tf-root>.main>.topbar .userchip{display:none}
+/* "● Live sync" is noise when everything works; problems still show. */
+body.d1-employer .tf-root>.main>.topbar .cloud-pill.live{display:none}
+body.d1-employer .tf-root>.main>.topbar .save-pill{font-size:14px;padding:8px 16px;border:1px solid #bbf7d0}
+body.d1-employer .tf-root>.main>.topbar>div>button[title^="Save right now"],
+body.d1-employer .tf-root>.main>.topbar button[title^="Save right now"]{font-size:15px!important;padding:10px 20px!important;border-radius:12px!important;border-color:#a9c8f5!important;color:#005dff!important}
+body.d1-employer .tf-root .content{padding:10px 40px 40px 48px;max-width:1500px;box-sizing:border-box}
+body.d1-employer .tf-root .page-title{font-size:40px;font-weight:800;letter-spacing:-1.5px;line-height:1.15;color:#080e30;margin-top:2px}
+body.d1-employer .tf-root .page-title[data-d1-title]{font-size:0!important;letter-spacing:0}
+body.d1-employer .tf-root .page-title[data-d1-title]::before{content:attr(data-d1-title);font-size:44px;letter-spacing:-2px}
+body.d1-employer .tf-root .page-sub{font-size:17px;color:#758cb4;margin-top:8px}
+body.d1-employer .tf-root .page-head{margin-bottom:22px}
+body.d1-employer .tf-root .btn-primary{background:linear-gradient(120deg,#0b9bff,#0044ed);border-color:#23baff;box-shadow:0 7px 18px #00aaff33}
+/* cards: Dialed1n's softer blue edges and rounder corners */
+body.d1-employer .tf-root .dash-stat,
+body.d1-employer .tf-root .card,
+body.d1-employer .tf-root .tq-stat,
+body.d1-employer .tf-root .tq-filters,
+body.d1-employer .tf-root .tq-tablewrap{border-color:#d6e6fb;border-radius:18px;box-shadow:0 10px 30px #3d7aba0d}
+@media(max-width:1250px){body.d1-employer .tf-root>.main{margin-left:250px}}
+@media(max-width:1000px){body.d1-employer .tf-root>.main{margin-left:215px}
+  body.d1-employer .tf-root .content{padding:10px 24px 32px}
+  body.d1-employer .tf-root>.main>.topbar{padding:24px 24px 0}}
+@media(max-width:700px){
+  body.d1-employer .tf-root>.main{margin-left:0;min-height:0}
+  body.d1-employer .tf-root>.main>.topbar{padding:18px 16px 0}
+  body.d1-employer .tf-root>.main>.topbar::before{flex-basis:100%;margin-bottom:6px}
+  body.d1-employer .tf-root .content{padding:8px 16px 28px}
+  body.d1-employer .tf-root .page-title{font-size:30px}
+  body.d1-employer .tf-root .page-title[data-d1-title]::before{font-size:32px}
+}
+
+/* ====================== Employee: onboarding portal ====================== */
+body.d1-employee .tc{display:block;background:transparent;font-family:Arial,Helvetica,sans-serif}
+body.d1-employee .tc>.tc-side{display:none!important}
+body.d1-employee .tc>.tc-main{margin-left:326px;padding:30px 40px 40px 48px;min-height:calc(100vh - 104px);box-sizing:border-box;background:radial-gradient(ellipse at 68% 4%,#fff 0,#f3faff 65%,#edf7ff 100%)}
+body.d1-employee .tc-top{flex-wrap:wrap}
+body.d1-employee .tc-top::before{flex-basis:100%;margin-bottom:4px}
+body.d1-employee .tc-top .tc-user{display:none}
+body.d1-employee .tc-title{font-size:40px;font-weight:800;letter-spacing:-1.5px;color:#080e30}
+body.d1-employee .tc-sub{font-size:17px;color:#758cb4}
+body.d1-employee .tc-card{border-color:#d6e6fb;border-radius:18px;box-shadow:0 10px 30px #3d7aba0d}
+@media(max-width:1250px){body.d1-employee .tc>.tc-main{margin-left:250px}}
+@media(max-width:1000px){body.d1-employee .tc>.tc-main{margin-left:215px;padding:24px}}
+@media(max-width:700px){body.d1-employee .tc>.tc-main{margin-left:0;padding:18px 16px 28px;min-height:0}body.d1-employee .tc-title{font-size:28px}}
+/* v49: the portal makes <body> the scroller (html,body{height:100%;overflow-x:hidden}),
+   so the body's 82px top padding already sits under the header. top:82px on
+   top of that left an 82px gap where the page showed through. */
+@media(max-width:700px){body.d1-employee .d1-rail{top:0}}
+
+/* Tasks: four stat tiles across on desktop (TeamFlow drops to two at 1500px
+   because its own sidebar used to take that width). */
+@media(min-width:1101px){body.d1-employer .tq-wrap:not(.shift) .tq-stats{grid-template-columns:repeat(4,1fr)}}
+
+/* ===== v32: "Create login" card on the Hiring dashboard (mirrors Training's New Hires) ===== */
+body.d1-employer .d1a-panel{background:#fff;border:1px solid #d6e6fb;border-radius:18px;box-shadow:0 10px 30px #3d7aba0d;margin:0 0 18px;font-family:Arial,Helvetica,sans-serif;color:#0b1736}
+.d1a-panel>header{display:flex;align-items:center;gap:12px;padding:18px 24px;border-bottom:1px solid #e8eff9}
+.d1a-panel>header h3{margin:0;font-size:17px;font-weight:700;color:#0b1736}
+.d1a-pill{font-size:12.5px;font-weight:700;padding:4px 11px;border-radius:7px;background:#dbeafe;color:#1d4ed8}
+.d1a-pad{padding:22px 24px 24px}
+.d1a-intro{margin:0 0 22px;font-size:16px;color:#14203d;line-height:1.5}
+.d1a-panel fieldset{border:0;padding:0;margin:0;min-width:0}
+.d1a-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 26px}
+.d1a-field{margin-bottom:18px;min-width:0}
+.d1a-field label{display:block;font-size:14px;font-weight:700;margin-bottom:8px;color:#1e2b47}
+.d1a-field input,.d1a-field select{box-sizing:border-box;width:100%;height:48px;padding:0 14px;font:15px Arial,Helvetica,sans-serif;color:#0b1736;border:1px solid #dbe5f3;border-radius:11px;background:#fff;outline:0}
+.d1a-field input:focus,.d1a-field select:focus{border-color:#8fb5f5;box-shadow:0 0 0 3px #2b74ff1f}
+.d1a-pw{grid-column:1/-1;max-width:690px}
+.d1a-pwrow{display:flex;gap:12px}
+.d1a-pwrow input{flex:1;min-width:0}
+.d1a-help{margin:8px 0 0;font-size:13px;color:#6a7a96}
+.d1a-btn{border:1px solid #2563eb;background:#2563eb;color:#fff;font:700 15px Arial,Helvetica,sans-serif;padding:13px 24px;border-radius:11px;cursor:pointer}
+.d1a-btn:hover:not(:disabled){background:#1d4ed8}
+.d1a-btn:disabled{opacity:.55;cursor:wait}
+.d1a-btn.ghost{background:#fff;color:#14203d;border-color:#dbe5f3;padding:0 20px;height:48px}
+.d1a-btn.ghost:hover{color:#2563eb;border-color:#b9d0f8;background:#fff}
+.d1a-btn:focus-visible{outline:3px solid #00c8ff;outline-offset:2px}
+.d1a-result{margin-top:20px;padding:14px 18px;border-radius:11px;font-size:14px;line-height:1.7;overflow-wrap:anywhere}
+.d1a-result.success{background:#ecfdf5;color:#047857;border:1px solid #a7e2cc}
+.d1a-result.error{background:#fef2f2;color:#b91c1c;border:1px solid #f6c4c4}
+@media(max-width:700px){.d1a-grid{grid-template-columns:1fr}.d1a-pad{padding:18px 16px}.d1a-panel>header{padding:16px}}
+
+/* DirectMe sizes against the space beside the hiring rail. */
+body.d1-employer .dm-app-page {
+  container: directme / inline-size;
+  min-width: 0;
+}
+body.d1-employer .tf-root .dm-app-heading {
+  align-items: center;
+  gap: 10px 16px;
+  margin-bottom: 14px;
+}
+body.d1-employer .dm-app-heading > div { flex: 1 1 16rem; }
+body.d1-employer .tf-root .dm-app-heading h1 { margin: 0; font-size: 32px; }
+body.d1-employer .tf-root .dm-app-heading .page-sub { margin-top: 4px; font-size: 16px; }
+body.d1-employer .dm-app-layout {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  align-items: start;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+body.d1-employer .dm-app-stage {
+  display: grid;
+  justify-items: center;
+  justify-self: center;
+  width: 100%;
+  max-width: 424px;
+  box-sizing: border-box;
+  gap: 10px;
+  padding: 15px;
+  border: 1px solid #d6e6fb;
+  border-radius: 18px;
+  background: linear-gradient(180deg,#eaf2ff,#f4f8fe);
+}
+body.d1-employer .dm-phone {
+  width: 100%;
+  max-width: 392px;
+  height: clamp(464px,calc(100vh - 240px),740px);
+  height: clamp(464px,calc(100dvh - 240px),740px);
+  box-sizing: border-box;
+  border: 1px solid #d8e2f0;
+  border-radius: 24px;
+  background: #f5f8fd;
+  overflow: hidden;
+  box-shadow: 0 2px 6px #112a5e0f,0 12px 28px #112a5e14;
+}
+@container directme (min-width: 650px) {
+  body.d1-employer .dm-app-layout { grid-template-columns: minmax(0,min(44%,424px)) minmax(0,1fr); }
+}
+body.d1-employer .dm-phone .dm-frame{display:block;width:100%;height:100%;border:0;background:#f5f8fd}
+body.d1-employer .dm-app-note{max-width:390px;margin:0;text-align:center;font-size:13px;line-height:1.5;color:#6a7a96}
+body.d1-employer .dm-app-side{display:flex;flex-direction:column;gap:12px;min-width:0}
+body.d1-employer .dm-card{background:#fff;border:1px solid #d6e6fb;border-radius:16px;padding:18px 20px;box-shadow:0 6px 20px #3d7aba0a}
+body.d1-employer .dm-card h2{margin:0 0 8px;font-size:20px;font-weight:700;letter-spacing:-.4px;color:#080e30}
+body.d1-employer .dm-app-lede{margin:0 0 16px;font-size:15.5px;line-height:1.55;color:#5f6f8d}
+body.d1-employer .dm-app-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+body.d1-employer .dm-app-list li{display:flex;gap:14px;align-items:flex-start}
+body.d1-employer .dm-li-ic{width:40px;height:40px;flex:none;border-radius:11px;display:grid;place-items:center;background:#eff6ff;color:#2563eb}
+body.d1-employer .dm-app-list strong{display:block;font-size:15.5px;color:#0b1736;margin:2px 0 2px}
+body.d1-employer .dm-app-list span:not(.dm-li-ic){display:block;font-size:14px;line-height:1.45;color:#5f6f8d}
+body.d1-employer .dm-app-steps{margin:0 0 16px 20px;padding:0;display:flex;flex-direction:column;gap:8px;font-size:14.5px;line-height:1.5;color:#16264a}
+body.d1-employer .dm-app-steps b{overflow-wrap:anywhere}
+body.d1-employer .dm-getapp-acts{display:flex;gap:10px;flex-wrap:wrap}
+body.d1-employer .dm-open-btn{display:inline-flex;align-items:center;gap:8px;padding:11px 18px;border-radius:11px;background:linear-gradient(120deg,#0b9bff,#0044ed);color:#fff;font-weight:700;font-size:14px;text-decoration:none;box-shadow:0 7px 18px #00aaff33}
+body.d1-employer .dm-app-side .dm-help{margin-bottom:0;border-color:#d6e6fb;border-radius:18px}
+body.d1-employer .dm-app-side .dm-stats {
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,155px),1fr));
+  gap: 8px;
+  margin: 0;
+}
+body.d1-employer .dm-app-side .dm-stat { align-items: start; gap: 8px; padding: 12px; }
+body.d1-employer .dm-app-side .dm-stat-ic { width: 30px; height: 30px; border-radius: 8px; }
+body.d1-employer .dm-app-side .dm-help { flex-wrap: wrap; gap: 10px; }
+@container directme (max-width: 430px) {
+  body.d1-employer .dm-app-stage { padding: 8px; }
+  body.d1-employer .dm-card { padding: 16px; }
+}
+
+/* ===== v36: Chief Aim under the Calendar ===== */
+body.d1-employer .d1-ca-merged{margin-top:34px;padding-top:30px;border-top:1px solid #d6e6fb;scroll-margin-top:120px}
+body.d1-employer .d1-ca-merged .page-title{font-size:30px;letter-spacing:-1px}
+
+/* v37: touch/trackpad scrolling inside the phone never drags the page */
+body.d1-employer .dm-phone,body.d1-employer .dm-phone .dm-frame{overscroll-behavior:contain}
+
+/* ===== v40: Questions details panel floats below the Dialed1n header ===== */
+body.d1-employer .tq-drawer{top:120px;right:20px;bottom:20px;width:440px;max-width:calc(100vw - 40px);border:1px solid #d6e6fb;border-radius:18px;overflow:hidden;box-shadow:0 24px 60px rgba(8,27,51,.22);z-index:950}
+body.d1-employer .tq-drawer .tq-dh{position:sticky;top:0;z-index:2;background:#fff}
+body.d1-employer .tq-drawer .tq-dh button{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:#f1f5fb;border:1px solid #dbe5f3;cursor:pointer}
+body.d1-employer .tq-drawer .tq-dh button:hover{background:#e5eefb;color:#2563eb}
+@media(max-width:1000px){body.d1-employer .tq-drawer{width:400px}}
+@media(max-width:700px){body.d1-employer .tq-drawer{top:94px;left:10px;right:10px;bottom:10px;width:auto;max-width:none}}
+
+/* v41: scoreboard sits above Calendar/List View; its 4 cards always fit */
+body.d1-employer .sb-wrap .sb-stats{grid-template-columns:repeat(4,minmax(0,1fr))}
+body.d1-employer .sb-wrap .sb-stat{min-width:0}
+body.d1-employer .sb-wrap .sb-stat-v{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:1250px){body.d1-employer .sb-wrap .sb-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){body.d1-employer .sb-wrap .sb-stats{grid-template-columns:minmax(0,1fr)}}
+
+/* ===== v42: employee Contracting step — DirectMe in the same phone frame ===== */
+body.d1-employee .tcs-embed{width:100%;max-width:392px;height:min(844px,calc(100vh - 170px));height:min(844px,calc(100dvh - 170px));min-height:600px;margin:0 auto;border-radius:28px;border:1px solid #d8e2f0;background:#f5f8fd;overflow:hidden;overscroll-behavior:contain;box-shadow:0 0 0 22px #eaf2ff,0 2px 6px rgba(17,42,94,.06),0 18px 44px rgba(17,42,94,.12);margin-top:22px;margin-bottom:34px}
+body.d1-employee .tcs-embed .tcs-frame{height:100%;background:#f5f8fd}
+@media(max-width:700px){body.d1-employee .tcs-embed{border-radius:24px;height:calc(100dvh - 190px);min-height:560px;box-shadow:0 18px 44px rgba(17,42,94,.12)}}
+
+/* v51: the CRM's pop-up windows (Edit Chief Aim, Add Chief Aim, contact and
+   task editors, ...) sat at z-index 50, underneath the Dialed1n top bar (1000)
+   and sidebar (900), so their left side and title were hidden behind them.
+   They now open above both, with the dimmed backdrop over the whole page. */
+body.d1-employer .overlay{z-index:1100}

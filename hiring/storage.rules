@@ -1,0 +1,193 @@
+rules_version = '2';
+
+// Firebase Storage — onboarding documents and company logos.
+//
+// Publish in Firebase Console -> Storage -> Rules -> Publish.
+//
+// Layout, and nothing else is writable:
+//   users/{uid}/documents/{documentType}/{timestamp}_{filename}   private
+//   teams/{teamId}/branding/{fileName}                            public logo
+//
+// Who can do what with onboarding documents:
+//   - the employee owns their folder: write + read their own files
+//   - an employer or admin in the SAME company can read them
+//   - the platform owner can read them
+//   - nobody else, signed in or not, can read anything
+//   - no public read, no folder listing, no deletes from the browser
+//
+// The company check uses cross-service rules (firestore.get). Storage rules
+// may read at most TWO Firestore documents per evaluation, and the document
+// paths use exactly two: the reader's profile and the owner's profile. Do not
+// add a third lookup here or every read starts failing. isOwner() is a UID
+// comparison and costs no lookup, which is why it is safe to add everywhere.
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // ---- helpers ---------------------------------------------------
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // The platform owner. Same UID as isOwner() in firestore.rules — if you
+    // change it there, change it here. No Firestore lookup, so this works
+    // even if the users/ record is missing, and costs nothing against the
+    // two-document ceiling.
+    function isOwner() {
+      return signedIn() &&
+             request.auth.uid in [
+               'EQI1dWuLdoRsG4XUdLS9xHrM5wh1',
+               'hNZS2wE88qPnSohTa4BfWbEkDPv2'
+             ];
+    }
+
+    // The person making the request.
+    function me() {
+      return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+    }
+
+    // The employee who owns the folder being touched.
+    function owner(uid) {
+      return firestore.get(/databases/(default)/documents/users/$(uid)).data;
+    }
+
+    function myRole() {
+      return me().get('role', '');
+    }
+
+    function iAmActive() {
+      return me().get('status', 'active') != 'disabled';
+    }
+
+    // Employer or admin, and not switched off. Company-scoped, not platform.
+    function iAmStaff() {
+      return iAmActive() && (myRole() == 'employer' || myRole() == 'admin');
+    }
+
+    function myTeam() {
+      return me().get('teamId', '');
+    }
+
+    // A working account: signed in, has a profile, not switched off, and
+    // actually assigned to a company.
+    //
+    // The private document paths below all require this, including for your
+    // OWN files. Ownership of a folder is not on its own a reason to keep
+    // writing into the bucket: an account that has been disabled, or that was
+    // never assigned to a company, has no business adding to it. Without this
+    // a disabled ex-employee could still upload, and an unassigned account
+    // could stage files in a folder nobody would ever review.
+    function iAmWorking() {
+      return signedIn() && iAmActive() && myTeam() != '';
+    }
+
+    // Same company as the file's owner. Blank teamIds never match, so an
+    // unassigned account can't read its way into someone else's folder.
+    function sameTeam(uid) {
+      return myTeam() != '' && myTeam() == owner(uid).get('teamId', '');
+    }
+
+    // ---- what a valid upload looks like -----------------------------
+
+    // 10 MB ceiling. This is `<=`, so exactly 10,485,760 bytes is allowed
+    // and one byte more is not.
+    function underSizeLimit() {
+      return request.resource.size <= 10 * 1024 * 1024;
+    }
+
+    // Exact allowlist — NOT `image/.*`, which would let through
+    // image/svg+xml. SVG can carry script, and it would be served from a
+    // googleapis.com origin with a shareable URL.
+    function allowedType() {
+      return request.resource.contentType == 'application/pdf'
+             || request.resource.contentType == 'image/jpeg'
+             || request.resource.contentType == 'image/png';
+    }
+
+    // The six document types the portal offers. Anything else means a client
+    // that's been tampered with.
+    function knownDocType(t) {
+      return t in ['government_id', 'insurance_license', 'eo_certificate',
+                   'ahip', 'pdb', 'other'];
+    }
+
+    // ---- users/{uid}/documents/{documentType}/{fileName} ------------
+
+    match /users/{uid}/documents/{documentType}/{fileName} {
+
+      // Only you, only into your own folder, only the accepted types and
+      // sizes, only under a document type the portal knows about — and only
+      // while your account is active and assigned to a company.
+      allow create, update: if iAmWorking()
+                            && request.auth.uid == uid
+                            && knownDocType(documentType)
+                            && underSizeLimit()
+                            && allowedType();
+
+      // You, staff at your company, or the platform owner. `get` is a single
+      // file; `list` stays denied so nobody can enumerate a folder.
+      //
+      // The owner is exempt from iAmWorking() and only from that — support
+      // has to keep working, and the owner deliberately belongs to no
+      // company, so a teamId check would lock them out by design.
+      allow get: if isOwner()
+                 || (iAmWorking()
+                     && (request.auth.uid == uid
+                         || (iAmStaff() && sameTeam(uid))));
+
+      // Paper trail: once it's filed, it stays filed.
+      allow delete: if false;
+    }
+
+    // ---- teams/{teamId}/branding/{fileName} --------------------------
+    // Company logos set in the admin console.
+    //
+    // READ IS NOW PUBLIC, and that is deliberate. A branded login link has to
+    // paint the company's logo before anyone has signed in, so a signed-in
+    // check here would make branded links impossible. A logo is a public-
+    // facing brand asset — it is on the company's own website — and reading
+    // one reveals nothing about the company's people or records.
+    //
+    // Note that this is the narrower of the two gates in practice: the
+    // console hands out Firebase download URLs, and those carry their own
+    // access token and bypass these rules entirely. This rule is what governs
+    // a bare path request.
+    //
+    // Writes are the platform owner alone. Employers cannot rebrand
+    // themselves, by design and for now.
+
+    match /teams/{teamId}/branding/{fileName} {
+
+      allow get: if true;
+      allow list: if isOwner();
+
+      // Owner only, PNG or JPEG, 2 MB ceiling. SVG stays out for the same
+      // reason it does everywhere else in this bucket: it can carry script
+      // and would be served from a googleapis.com origin.
+      allow create, update: if isOwner()
+                            && request.resource.size <= 2 * 1024 * 1024
+                            && (request.resource.contentType == 'image/png'
+                                || request.resource.contentType == 'image/jpeg');
+
+      allow delete: if false;
+    }
+
+    // ---- legacy path, read-only -------------------------------------
+    // Files uploaded before the users/ layout still live here. Staff on the
+    // same team can still open them; nothing new gets written.
+
+    match /docSubmissions/{teamId}/{uid}/{fileName} {
+      allow get: if isOwner()
+                 || (iAmWorking()
+                     && (request.auth.uid == uid
+                         || (iAmStaff() && myTeam() == teamId)));
+      allow write, list, delete: if false;
+    }
+
+    // Everything else in the bucket stays closed.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

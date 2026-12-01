@@ -1,0 +1,23 @@
+const assert=require('node:assert/strict');
+const {words,score,create}=require('../training/az-speech.js');
+const match=(a,b)=>score(words(a),words(b));
+assert.equal(match('Hello there. How can I help?','Hello there how can I help').complete,true);
+assert.equal(match('Hello there. How can I help?','I help').complete,false);
+assert.equal(match('Would you like to move forward with us today?','Would you like to move forward').complete,false);
+assert.equal(match('No.','No').complete,true);
+assert.equal(match('Thank you.','Thank you').complete,true);
+assert.equal(match('I can help you today. We can start with the application and get you set up today.','I can help you today').complete,false);
+assert.equal(match('That makes sense. Would starting in a couple of weeks feel more comfortable?','That makes sense um would starting in a couple of weeks feel more comfortable').complete,true);
+assert.equal(match('Do you want to move forward?','Do you want to move forward tomorrow').complete,false);
+(async()=>{
+ let instance, finished=0, states=[];
+ global.SpeechRecognition=class {constructor(){instance=this;}start(){this.onstart?.();}abort(){this.aborted=true;}};
+ const emit=(text,isFinal=false)=>{const result=[{transcript:text}];result.isFinal=isFinal;instance.onresult?.({results:[result]});};
+ const detector=create({script:'Hello there how can I help',onStatus:s=>states.push(s),onComplete:()=>finished++});detector.start();
+ emit('Hello there'); await new Promise(r=>setTimeout(r,650)); assert.equal(finished,0);
+ emit('Hello there how can I help');emit('Hello there how can I');await new Promise(r=>setTimeout(r,650));assert.equal(finished,0,'revised interim must cancel completion');
+ emit('Hello there how can I help',true);await new Promise(r=>setTimeout(r,450));assert.equal(finished,1);assert.ok(instance.aborted);
+ const denied=create({script:'No',onStatus:s=>states.push(s),onComplete:()=>finished++});denied.start();instance.onerror({error:'not-allowed'});assert.ok(states.includes('permission'));assert.equal(finished,1);
+ const cancelled=create({script:'No',onStatus:s=>states.push(s),onComplete:()=>finished++});cancelled.start();emit('No',true);cancelled.stop();await new Promise(r=>setTimeout(r,450));assert.equal(finished,1);
+ console.log('PASS script matching, revised interim, one-shot completion, permission fallback, cancellation');
+})().catch(e=>{console.error(e);process.exit(1)});

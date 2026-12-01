@@ -1,0 +1,2396 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<script src="/portal/d1-session.js?v=51"></script>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Onboarding — Sign in</title>
+
+<!-- ---- how this page looks when the link is shared --------------------
+     A link pasted into Messages, Slack or a text is fetched by a scraper
+     that does NOT run JavaScript, so the per-company branding further down
+     never reaches it — the preview is whatever is written here, statically.
+     Before this there was no icon and no og: block at all, which is why a
+     shared link showed a grey compass and the platform's own name.
+
+     The title is deliberately neutral: this same page is every company's
+     front door, and it is an onboarding sign-in whoever opens it. The
+     images are AffordaCare's, because this is their onboarding domain.
+     Once a browser is actually on the page, the brand prefetch below
+     replaces both the title and the tab icon with whichever company that
+     door belongs to. -->
+<link rel="icon" type="image/png" sizes="32x32" href="/hiring/icon-32.png"/>
+<link rel="icon" type="image/png" sizes="192x192" href="/hiring/icon-192.png"/>
+<link rel="apple-touch-icon" sizes="180x180" href="/hiring/icon-180.png"/>
+<meta name="theme-color" content="#0d1b3e"/>
+<meta name="description" content="Sign in to start or continue your onboarding."/>
+<meta property="og:type" content="website"/>
+<meta property="og:site_name" content="Onboarding"/>
+<meta property="og:title" content="Onboarding — Sign in"/>
+<meta property="og:description" content="Sign in to start or continue your onboarding."/>
+<!-- Square, not wide, and that is the whole difference between the two
+     cards Messages can draw. Handed a 1200x630 image it renders the big
+     photo layout with the picture above the title; handed a square one it
+     renders the compact row — small icon on the left, title and domain
+     beside it. The compact row is what we want, so the card image is the
+     round mark at 1024x1024. `twitter:card` is `summary` for the same
+     reason: `summary_large_image` asks for the big layout. -->
+<meta property="og:image" content="/hiring/onboarding-card.png"/>
+<meta property="og:image:type" content="image/png"/>
+<meta property="og:image:width" content="1024"/>
+<meta property="og:image:height" content="1024"/>
+<meta property="og:image:alt" content="AffordaCare"/>
+<meta name="twitter:card" content="summary"/>
+<meta name="twitter:title" content="Onboarding — Sign in"/>
+<meta name="twitter:description" content="Sign in to start or continue your onboarding."/>
+<meta name="twitter:image" content="/hiring/onboarding-card.png"/>
+<!-- Which build is actually live. Netlify serves whatever was last dragged
+     into it, and a browser will happily show you a cached copy of something
+     older, so "is my change deployed?" is otherwise a guess. Check it from a
+     terminal, which skips the browser cache entirely:
+
+       curl -s https://YOUR-SITE/version.txt
+
+     version.txt and this tag are updated together and the audit checks they
+     still agree, so either one answers the question. -->
+<meta name="dm-build" content="46.0"/>
+<link rel="stylesheet" href="/hiring/usage/usage-admin.css?v=46"/>
+<link rel="preconnect" href="https://firestore.googleapis.com" crossorigin/>
+<!-- ---- brand prefetch -------------------------------------------------
+
+     Why this sits in <head> and not in the module below.
+
+     On a company's own domain the page used to find out whose door it was
+     only after the Firebase SDK had loaded and the session had resolved, and
+     then it took two more round trips to answer it: hostname -> teamId, then
+     teamId -> name and logos. The card was already on screen by then wearing
+     the platform's name, so an AffordaCare employee watched "DirectMe" for
+     about a second before their own logo replaced it.
+
+     Nothing here changes WHAT is shown. It changes when the question is
+     asked. These two documents are `allow get: if true` in firestore.rules --
+     that is the whole point of them, they exist to be read before anyone has
+     signed in -- so they can be fetched over the Firestore REST API with the
+     same public API key the SDK uses, from an ordinary fetch(), at parse
+     time. No SDK, no session, no wait. By the time the sign-in card is ready
+     to be shown the answer is usually already here.
+
+     The result is cached under the exact hostname (or ?c= code) it was
+     resolved for, so a returning employee's card is right in the first frame
+     with no network at all, and one company's logo can never be painted on
+     another company's door.
+
+     If any of this fails -- offline, a blocked request, a browser with no
+     localStorage -- the module below still does it the old way, and a
+     timeout reveals the neutral door rather than leaving a card with no name
+     on it. Nothing here grants access; it is a picture. Membership still
+     comes from the signed-in account's own record. -->
+<script>
+(function(){
+  var PROJECT = "directme-d5216";
+  var KEY     = "AIzaSyBgo05aEG-u1lhL14ruIUa2MZ-BMpnTa3E";
+  var CACHE   = "dm_login_brand_v1";
+  var TTL     = 7 * 24 * 60 * 60 * 1000;
+  var BASE    = "https://firestore.googleapis.com/v1/projects/" + PROJECT +
+                "/databases/(default)/documents/";
+  var W = window;
+
+  /* Same parameter names and same shape check as the module. */
+  var code = "";
+  try {
+    var qs = new URLSearchParams(location.search), ks = ["c","co","team"];
+    for (var i = 0; i < ks.length; i++){
+      var v = (qs.get(ks[i]) || "").trim().toUpperCase();
+      if (v && /^[A-Z0-9-]{4,40}$/.test(v)) { code = v; break; }
+    }
+  } catch(e){}
+
+  var host = "";
+  try { host = (location.hostname || "").toLowerCase(); } catch(e){}
+
+  /* The cache key is the door, not the person: an explicit link wins over
+     the hostname, exactly as it does in the module. */
+  var key = code || host;
+  W.__dmBrandKey = key;
+
+  var cached = null;
+  try {
+    var raw = JSON.parse(localStorage.getItem(CACHE) || "null");
+    if (raw && raw.k === key && raw.t && (Date.now() - raw.t) < TTL) cached = raw;
+  } catch(e){}
+  W.__dmBrandCached = cached;
+
+  function str(f, n){
+    return (f && f[n] && typeof f[n].stringValue === "string") ? f[n].stringValue : "";
+  }
+  /* A missing document is a 404, which is an answer, not a failure. Only a
+     thrown request is a failure -- that is the difference the module uses to
+     decide whether to retry over the SDK. */
+  function get(path){
+    return fetch(BASE + path + "?key=" + KEY, {mode:"cors", credentials:"omit"})
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .catch(function(){ return "fail"; });
+  }
+
+  function teamForHost(){
+    if (!host || host === "localhost" || host.indexOf(".") < 0) return Promise.resolve("");
+    /* www is matched either way, same as the module. */
+    var a = host, b = host.indexOf("www.") === 0 ? host.slice(4) : "www." + host;
+    return get("publicDomains/" + encodeURIComponent(a)).then(function(j){
+      if (j === "fail") return "fail";
+      var t = str(j && j.fields, "teamId").trim().toUpperCase();
+      if (t || a === b) return t;
+      return get("publicDomains/" + encodeURIComponent(b)).then(function(j2){
+        if (j2 === "fail") return "fail";
+        return str(j2 && j2.fields, "teamId").trim().toUpperCase();
+      });
+    });
+  }
+
+  W.__dmBrand = (code ? Promise.resolve(code) : teamForHost())
+    .then(function(team){
+      if (team === "fail") return null;
+      if (!team) return {none:true};
+      return get("publicBranding/" + encodeURIComponent(team)).then(function(j){
+        if (j === "fail") return null;
+        var f = j && j.fields;
+        var b = {teamId:team, name:str(f,"name"), logoWide:str(f,"logoWide"), logoMark:str(f,"logoMark")};
+        return (b.name || b.logoWide || b.logoMark) ? b : {none:true};
+      });
+    })
+    .then(function(b){
+      try {
+        if (b && !b.none){
+          localStorage.setItem(CACHE, JSON.stringify({
+            k:key, teamId:b.teamId, name:b.name,
+            logoWide:b.logoWide, logoMark:b.logoMark, t:Date.now()
+          }));
+        } else if (b && b.none && cached){
+          /* The door was unmapped since this browser last looked. */
+          localStorage.removeItem(CACHE);
+          W.__dmBrandStale = true;
+        }
+      } catch(e){}
+      return b;
+    })
+    .catch(function(){ return null; });
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet"/>
+<style>
+:root{--navy:#0d1b3e;--navy2:#122a5c;--blue:#2563eb;--blue2:#1273f5;--text:#1e2b45;--muted:#64748b;--muted2:#94a3b8;--border:#e6ebf3;--border2:#eef2f7;--bg:#f6f8fc}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;min-height:100%;background:var(--bg);font-family:Poppins,system-ui,-apple-system,Segoe UI,sans-serif;color:var(--text)}
+button{font-family:inherit;cursor:pointer}
+input,select{font-family:inherit}
+.hide{display:none!important}
+
+/* ---------- login ---------- */
+/* Deep navy field with a soft lift behind the card, so the white panel
+   reads as sitting in front of the background rather than cut into it. */
+.lg-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:32px 20px;
+background:radial-gradient(1300px 900px at 18% 88%,#1e4593 0%,#12295a 46%,#0a1631 100%),
+linear-gradient(155deg,#0c1936 0%,#102450 55%,#0a1734 100%)}
+
+.lg-card{width:100%;max-width:470px;background:#fff;border-radius:26px;padding:52px 46px 40px;
+box-shadow:0 34px 90px rgba(3,14,40,.46),0 2px 8px rgba(3,14,40,.16)}
+
+/* The pulse mark is the one loud element on the page; everything under it
+   stays quiet so it carries the identity on its own. */
+.lg-logo{display:flex;justify-content:center;margin-bottom:20px}
+/* The identity block -- logo and company name -- is blank until we know
+   whose door this is, so the platform's own name is never painted on a
+   company's domain. min-height keeps the card the same size while it is
+   blank, so nothing jumps when the logo arrives. */
+.lg-id{min-height:160px}
+.lg-id.pending>*{visibility:hidden}
+.lg-logo img{height:140px;width:auto;display:block}
+
+.lg-brand{font-size:46px;font-weight:800;color:#0b1f4d;letter-spacing:-1.6px;text-align:center;line-height:1.04}
+.lg-tag{color:#2f6ced;font-size:17.5px;font-weight:600;line-height:1.45;margin:14px auto 30px;max-width:340px;text-align:center}
+
+.fld{position:relative;margin-bottom:16px}
+.fld .lead{position:absolute;left:20px;top:50%;transform:translateY(-50%);color:#9aa7bd;display:flex;pointer-events:none}
+.fld .lead svg{width:21px;height:21px}
+.fld input{width:100%;padding:21px 54px 21px 56px;border:1.5px solid #e2e8f2;border-radius:15px;
+font-size:17px;color:var(--text);outline:none;background:#fff}
+.fld input:focus{border-color:var(--blue);box-shadow:0 0 0 4px rgba(37,99,235,.13)}
+.fld input::placeholder{color:#9aa7bd}
+
+.eye{position:absolute;right:14px;top:50%;transform:translateY(-50%);border:none;background:transparent;
+color:#9aa7bd;display:flex;padding:8px;border-radius:9px}
+.eye svg{width:21px;height:21px}
+.eye:hover{color:var(--blue);background:#f1f5f9}
+.eye:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+
+.go{width:100%;border:none;background:#3b6bf5;color:#fff;font-weight:700;font-size:19px;padding:21px;
+border-radius:15px;margin-top:10px;letter-spacing:-.2px;transition:background .15s}
+.go:hover{background:#2b57d8}
+.go:focus-visible{outline:3px solid #fff;outline-offset:-6px}
+.go:disabled{opacity:.6;cursor:default}
+
+.msg{font-size:14px;font-weight:600;margin:12px 0 2px;line-height:1.5;text-align:center}
+.msg.err{color:#dc2626}
+.msg.ok{color:#15803d}
+
+.lnk{background:none;border:none;color:#2f6ced;font-size:16.5px;font-weight:700;padding:2px 4px;
+text-decoration:underline;text-underline-offset:3px}
+.lnk:hover{color:#1d4ed8}
+.lnk:focus-visible{outline:2px solid var(--blue);outline-offset:2px;border-radius:4px}
+
+.secure{display:flex;align-items:flex-start;justify-content:center;gap:9px;color:#7b8798;font-size:14.5px;margin-top:24px;text-align:left}
+.secure svg{width:16px;height:16px;flex:0 0 auto;margin-top:2px}
+
+/* Phones: same design, tightened so the card never needs scrolling. */
+@media(max-width:520px){
+.lg-card{padding:38px 26px 30px;border-radius:22px}
+.lg-logo img{height:108px}
+.lg-brand{font-size:36px;letter-spacing:-1.2px}
+.lg-tag{font-size:15.5px;margin:12px auto 24px}
+.fld input{padding:18px 48px 18px 50px;font-size:16px}
+.eye svg,.fld .lead svg{width:19px;height:19px}
+.go{padding:18px;font-size:17px}
+.lnk{font-size:15px}
+.secure{font-size:12.5px;gap:7px}
+.secure svg{width:15px;height:15px}
+}
+@media(prefers-reduced-motion:reduce){.go{transition:none}}
+
+
+/* ---------- admin ---------- */
+.ad-top{background:#fff;border-bottom:1px solid var(--border);padding:14px 26px;display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:20}
+.ad-title{font-weight:800;color:var(--navy);font-size:16px}
+.ad-chip{background:#eff6ff;color:var(--blue);font-size:11.5px;font-weight:800;padding:4px 10px;border-radius:20px}
+.ad-right{margin-left:auto;display:flex;align-items:center;gap:12px}
+.ad-me{text-align:right;line-height:1.3}
+.ad-me b{display:block;font-size:13.5px;color:var(--navy)}
+.ad-me span{font-size:11.5px;color:var(--muted)}
+.av{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:12px;flex-shrink:0}
+.btn{border:1px solid var(--border);background:#fff;color:var(--text);font-weight:700;font-size:13px;padding:9px 14px;border-radius:9px;display:inline-flex;align-items:center;gap:7px}
+.btn:hover{background:#f8fafc;border-color:#d6deea}
+.btn-pri{border:1px solid var(--blue);background:var(--blue);color:#fff}
+.btn-pri:hover{background:#1d4ed8}
+.btn-pri:disabled{opacity:.55;cursor:default}
+.btn-sm{padding:6px 10px;font-size:12px;border-radius:8px}
+.ad-body{max-width:1180px;margin:0 auto;padding:26px}
+.card{background:#fff;border:1px solid var(--border);border-radius:16px;padding:22px 24px;margin-bottom:22px}
+.card h2{font-size:18px;font-weight:800;color:var(--navy);margin:0 0 3px;letter-spacing:-.2px}
+.card p.sub{color:var(--muted);font-size:13.5px;margin:0 0 18px}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+.f{display:flex;flex-direction:column;gap:6px}
+.f label{font-size:11.5px;font-weight:700;color:var(--muted)}
+.f input,.f select{padding:11px 13px;border:1px solid #dbe3ee;border-radius:10px;font-size:13.5px;color:var(--text);outline:none;background:#fff;width:100%}
+.f input:focus,.f select:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(37,99,235,.12)}
+.f .hint{font-size:11.5px;color:var(--muted2)}
+.f.span2{grid-column:1/-1}
+.f textarea{padding:11px 13px;border:1px solid #dbe3ee;border-radius:10px;font-size:13px;color:var(--text);
+outline:none;background:#fff;width:100%;font-family:ui-monospace,Menlo,Consolas,monospace;line-height:1.6;resize:vertical}
+.f textarea:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(37,99,235,.12)}
+.row-actions{display:flex;gap:10px;align-items:center;margin-top:16px;flex-wrap:wrap}
+    .up{position:relative;display:flex;align-items:center;justify-content:center;gap:9px;border:1.5px dashed #c3d4ee;border-radius:11px;padding:15px 12px;background:#fbfdff;color:var(--blue);font-weight:700;font-size:13px;cursor:pointer;min-height:52px;text-align:center}
+    .up:hover{border-color:var(--blue);background:#f5f9ff}
+    .up.has{border-style:solid;border-color:#cfe0f7;background:#fff;padding:10px}
+    .up input[type=file]{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+    .up img{max-height:52px;max-width:190px;object-fit:contain;display:block}
+    .up .nm{color:var(--muted2);font-weight:600;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px}
+    .up .clr{position:absolute;top:5px;right:6px;border:1px solid var(--border);background:#fff;color:var(--muted);border-radius:7px;font-size:12px;line-height:1;padding:3px 6px;cursor:pointer;z-index:2}
+    .up .clr:hover{color:#b91c1c;border-color:#fecaca}
+    .co-list{display:flex;flex-direction:column;gap:8px;margin-top:16px}
+    .co-row{display:flex;align-items:center;gap:12px;border:1px solid var(--border);border-radius:11px;padding:10px 13px}
+    .co-row img{height:30px;max-width:120px;object-fit:contain}
+    .co-row .nm{font-weight:700;font-size:13.5px;color:var(--text)}
+    .co-row .id{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:var(--muted2);margin-left:auto}
+    .co-row{transition:border-color .12s,background .12s;background:#fff}
+    .co-row.on{border-color:var(--blue);background:#f4f8ff}
+    .co-row .warn{font-size:11px;font-weight:700;color:#b45309;background:#fef3c7;padding:2px 7px;border-radius:6px}
+    .co-row .id{margin-left:auto}
+    .co-row .ed{border:1px solid var(--border);background:#fff;color:var(--blue);font-family:inherit;
+      font-weight:700;font-size:12.5px;padding:7px 15px;border-radius:9px;cursor:pointer;flex-shrink:0}
+    .co-row .ed:hover{border-color:var(--blue);background:#f4f8ff}
+    .co-row .ed:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+    .co-row.on .ed{background:var(--blue);color:#fff;border-color:var(--blue)}
+    /* what is already on file, shown behind the picker while editing */
+    .up.cur{border-style:solid;border-color:#e2ebf7;background:#fbfdff;padding:10px}
+    .up .cur-tag{position:absolute;top:5px;left:7px;font-size:10px;font-weight:700;letter-spacing:.3px;
+      text-transform:uppercase;color:var(--muted2);background:#eef3fb;padding:2px 6px;border-radius:5px}
+    .co-empty{color:var(--muted2);font-size:13px;margin-top:14px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;font-size:10.5px;font-weight:800;color:var(--muted);letter-spacing:.5px;text-transform:uppercase;padding:12px 12px;border-bottom:1px solid var(--border2);white-space:nowrap}
+td{padding:11px 12px;border-bottom:1px solid var(--border2);vertical-align:middle}
+tr:last-child td{border-bottom:none}
+.who{display:flex;align-items:center;gap:10px;min-width:180px}
+.who b{display:block;font-weight:700;color:var(--navy);font-size:13.5px}
+.who span{font-size:11.5px;color:var(--muted)}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:20px;font-size:11.5px;font-weight:700;white-space:nowrap}
+.pill.admin{background:#ede9fe;color:#6d28d9}
+.pill.employer{background:#dbeafe;color:#2563eb}
+.pill.employee{background:#dcfce7;color:#15803d}
+.pill.none{background:#fee2e2;color:#b91c1c}
+.pill.off{background:#f1f5f9;color:#64748b}
+/* v33: Training add-on */
+.addon{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;font-weight:700;color:#64748b;white-space:nowrap}
+.addon input{width:17px;height:17px;accent-color:#16a34a;cursor:pointer;margin:0}
+.addon.on{color:#15803d}
+.addon-row{display:flex;align-items:center;gap:10px;margin:4px 0 14px;padding:12px 14px;border:1px solid #dbe3ee;border-radius:10px;background:#f8fafc;font-size:13.5px;color:#334155}
+.addon-row input{width:18px;height:18px;accent-color:#16a34a;margin:0}
+.addon-row b{color:#0f172a}
+.tbl-wrap{border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.scroll{overflow-x:auto}
+.tools{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+.tools input,.tools select{padding:9px 12px;border:1px solid #dbe3ee;border-radius:9px;font-size:13px;outline:none;background:#fff}
+.tools input{flex:1;min-width:220px}
+.empty{padding:34px;text-align:center;color:var(--muted)}
+.banner{border-radius:12px;padding:12px 15px;font-size:13px;line-height:1.55;margin-bottom:18px;display:flex;gap:10px;align-items:flex-start}
+.banner.info{background:#eff6ff;border:1px solid #dbe6f8;color:#33507e}
+.banner.warn{background:#fffbeb;border:1px solid #fde68a;color:#854d0e}
+.banner.bad{background:#fef2f2;border:1px solid #fecaca;color:#991b1b}
+.center-note{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:30px;text-align:center}
+.center-note .inner{max-width:440px;background:#fff;border:1px solid var(--border);border-radius:16px;padding:30px}
+.spin{width:34px;height:34px;border:3px solid #dbe3ee;border-top-color:var(--blue);border-radius:50%;animation:sp .8s linear infinite;margin:0 auto 14px}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media(max-width:760px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<!-- boot -->
+<div id="boot" class="center-note"><div class="inner"><div class="spin"></div><div style="color:#64748b;font-size:14px">Checking your session…</div></div></div>
+
+<!-- login -->
+<div id="login" class="lg-wrap hide">
+  <div class="lg-card">
+    <!-- The three nodes below are repainted by a branded link (?c=<Team ID>).
+         With no link, or an unknown one, they stay exactly as written here —
+         the neutral door. Nothing about them grants access; they are a
+         picture. Membership comes from the signed-in account's own record. -->
+    <!-- The neutral door. DirectMe is the platform, so this is what an
+         unbranded visit shows — TrueCare is a tenant like any other and no
+         longer the face of the sign-in page. A branded link or a mapped
+         custom domain repaints these three nodes; nothing about them grants
+         access, they are a picture. Membership comes from the signed-in
+         account's own record. -->
+    <div class="lg-id pending" id="lgId">
+      <div class="lg-logo">
+        <img id="lgLogo" src="/hiring/logo.png" alt="DirectMe" width="691" height="691"/>
+      </div>
+      <div class="lg-brand" id="lgBrand">DirectMe</div>
+    </div>
+    <div class="lg-tag" id="lgTag">Sign in to reach your workspace.</div>
+    <div class="fld">
+      <span class="lead"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 5L2 7"/></svg></span>
+      <input id="email" type="email" placeholder="Email" autocomplete="username"/>
+    </div>
+    <div class="fld">
+      <span class="lead"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+      <input id="pw" type="password" placeholder="Password" autocomplete="current-password"/>
+      <button class="eye" id="eye" type="button" aria-label="Show password">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+    </div>
+    <div id="loginMsg" class="msg"></div>
+    <button class="go" id="signin">Sign In</button>
+    <div style="text-align:center;margin-top:18px"><button class="lnk" id="reset">Forgot password?</button></div>
+    <div class="secure">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      Your connection is secure and encrypted.
+    </div>
+  </div>
+</div>
+
+<!-- no role assigned -->
+<div id="norole" class="center-note hide"><div class="inner">
+  <h2 id="noroleTitle" style="margin:0 0 8px;color:#0d1b3e;font-size:18px">No workspace assigned</h2>
+  <p id="noroleMsg" style="color:#64748b;font-size:13.5px;line-height:1.6;margin:0 0 18px">Your account is signed in, but an administrator hasn't assigned you a role yet. Ask your admin to set you as an employer or an employee.</p>
+  <div id="noroleWho" style="color:#94a3b8;font-size:12.5px;margin-bottom:16px"></div>
+  <button class="btn" id="norole-out">Sign out</button>
+</div></div>
+
+<!-- admin console -->
+<div id="admin" class="hide">
+  <div class="ad-top">
+    <div class="ad-title">DirectMe Accounts</div>
+    <span class="ad-chip">ADMIN</span>
+    <div class="ad-right">
+      <a class="btn" href="#usageCard">Usage &amp; limits</a>
+      <a class="btn" href="/hiring/approvals/">Employer Approvals</a>
+      <a class="btn" href="/hiring/employer/?team=409D-37M-1W6A-A79">Employer CRM</a>
+      <a class="btn" href="/hiring/employee/?team=409D-37M-1W6A-A79">Employee Portal</a>
+      <a class="btn" href="/hiring/directme/?team=409D-37M-1W6A-A79">DirectMe</a>
+      <div class="ad-me"><b id="meName">—</b><span id="meEmail">—</span></div>
+      <div class="av" id="meAv" style="background:#2563eb">A</div>
+      <button class="btn" id="signout">Sign out</button>
+    </div>
+  </div>
+
+  <div class="ad-body">
+    <div id="adminBanner"></div>
+
+    <!-- v46: company usage, API cost per provider and monthly limits.
+         Filled in by /hiring/usage/usage-admin.js for the platform owner only. -->
+    <div class="card hide" id="usageCard" style="scroll-margin-top:80px"></div>
+
+    <div class="card">
+      <h2>Create New User</h2>
+      <p class="sub">Accounts are provisioned here. There is no public sign-up — you set the role, then hand over the credentials.</p>
+      <div class="grid">
+        <div class="f"><label>First Name</label><input id="nFirst" placeholder="Jordan"/></div>
+        <div class="f"><label>Last Name</label><input id="nLast" placeholder="Wells"/></div>
+        <div class="f"><label>Email</label><input id="nEmail" type="email" placeholder="jordan@company.com"/></div>
+        <div class="f"><label>Phone Number</label>
+          <input id="nPhone" placeholder="(555) 123-4567"/>
+          <span class="hint">Shown in DirectMe.</span>
+        </div>
+        <div class="f"><label>Role</label>
+          <select id="nRole">
+            <option value="employee">Employee — Onboarding Portal</option>
+            <option value="employer">Manager — TeamFlow CRM</option>
+            <option value="admin">Admin — this console</option>
+          </select>
+          <span class="hint">Decides which CRM they land in, on the website and in DirectMe.</span>
+        </div>
+        <div class="f"><label>Password</label>
+          <input id="nPw" placeholder="At least 6 characters"/>
+          <span class="hint">Share this with them. They can change it later.</span>
+        </div>
+        <div class="f hide" id="coWrap"><label>Company Name</label>
+          <input id="nCo" placeholder="TrueCare Health Solutions"/>
+          <span class="hint">The company this employer runs.</span>
+        </div>
+        <div class="f" id="teamWrap"><label>Team ID</label>
+          <input id="nTeam" list="teamList" autocomplete="off" placeholder="840F-A110-259B-8C78"/>
+          <datalist id="teamList"></datalist>
+          <span class="hint" id="teamHint">Start typing to pick an existing company.</span>
+        </div>
+      </div>
+      <div class="row-actions">
+        <button class="btn" id="genPw" type="button">Generate password</button>
+        <button class="btn hide" id="genTeam" type="button">Generate Team ID</button>
+        <button class="btn-pri btn" id="createUser">Create User</button>
+        <span id="createMsg" class="msg"></span>
+      </div>
+
+      <div style="margin-top:26px;padding-top:22px;border-top:1px solid #e5e9f0">
+        <h3 style="margin:0 0 4px">Bulk import from a CSV</h3>
+        <p class="sub" style="margin:0 0 14px">Upload a CSV with columns for first name, last name, phone, email, role, password and Team ID — one row per person. Header names are matched loosely (e.g. "Email" or "Email Address" both work). Rows whose email already has an account are skipped and called out below, so it's safe to re-upload the same list after adding people manually.</p>
+        <div class="row-actions" style="margin-bottom:10px">
+          <input type="file" id="bulkFile" accept=".csv,text/csv"/>
+          <button class="btn-pri btn" id="bulkGo" type="button">Upload CSV</button>
+          <span id="bulkMsg" class="msg"></span>
+        </div>
+        <div id="bulkResults"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 id="bTitle">Create Business Account</h2>
+      <p class="sub" id="bSub">Create a company account and assign its branding and Team ID. Its employees see this name and these logos everywhere in the portals.</p>
+      <div class="grid">
+        <div class="f"><label>Company Name</label>
+          <input id="bCo" placeholder="Enter company name"/>
+        </div>
+        <div class="f"><label>Team ID</label>
+          <input id="bTeam" autocomplete="off" placeholder="Enter or generate Team ID"/>
+          <span class="hint">Employees will use this Team ID to join the company.</span>
+        </div>
+        <div class="f"><label>Image 1</label>
+          <label class="up" id="bWideBox">
+            <input type="file" id="bWide" accept=".png,.jpg,.jpeg"/>
+            <span class="lbl">&#8679; Upload Image 1</span>
+          </label>
+          <span class="hint">The logo with the company name in it. Used in the sidebar.</span>
+        </div>
+        <div class="f"><label>Image 2</label>
+          <label class="up" id="bMarkBox">
+            <input type="file" id="bMark" accept=".png,.jpg,.jpeg"/>
+            <span class="lbl">&#8679; Upload Image 2</span>
+          </label>
+          <span class="hint">The logo on its own, no wording. Used where space is tight.</span>
+        </div>
+        <div class="f span2"><label>Onboarding team — shown to this company's employees</label>
+          <textarea id="bContacts" rows="5" spellcheck="false"
+            placeholder="Josue Nord | Owner | josue@example.com | (305) 481-5981&#10;Ellard Marion | Contracting Manager | ellard@example.com |"></textarea>
+          <span class="hint">One person per line: <b>Name | Role | Email | Phone</b>. Phone can be left blank; keep the bars. Leave it empty and this company's employees are shown a "not set up yet" notice — they are never shown another company's staff.</span>
+        </div>
+        <div class="f"><label>Contracting cc address</label>
+          <input id="bCc" type="email" placeholder="contracting@example.com"/>
+          <span class="hint">The address employees are told to cc when they email a carrier a contracting request.</span>
+        </div>
+        <div class="f"><label>Upline / hierarchy name</label>
+          <input id="bUpline" placeholder="Acme &amp; Associates"/>
+          <span class="hint">As it should appear on a carrier release form — the portal writes it into the Aetna template.</span>
+        </div>
+        <div class="f span2"><label>Custom domains <span style="font-weight:600;color:#94a3b8">(optional)</span></label>
+          <textarea id="bDomain" rows="3" spellcheck="false" autocomplete="off"
+            placeholder="onboarding.affordacareaca.com&#10;equitycoresolutiononboarding.com"></textarea>
+          <span class="hint">One hostname per line — a company can answer to as many as you like, and they all open this company's sign-in page. Hostname only, no <code>https://</code> and no path; <code>www.</code> is matched either way, so write it however you like. <b>Typing one here is not enough</b> — each domain must also be added to this Netlify site and listed under Firebase → Authentication → Authorized domains. See the readme.</span>
+        </div>
+        <div class="f span2">
+          <label class="addon-row" style="margin:0 0 8px"><input type="checkbox" id="bOnboarding"/> <span><b>Onboarding add-on</b> &mdash; everyone on this Team ID can open the Onboarding workspace (Hiring CRM for managers and onboarding for employees).</span></label>
+          <label class="addon-row" style="margin:0"><input type="checkbox" id="bTraining"/> <span><b>Training add-on</b> &mdash; everyone on this Team ID can open Dialed1n Training. Select both add-ons to include both workspaces, or select just one.</span></label>
+        </div>
+      </div>
+      <div class="row-actions">
+        <button class="btn" id="bGen" type="button">Generate Team ID</button>
+        <button class="btn-pri btn" id="bCreate">Create New Business Account</button>
+        <button class="btn hide" id="bCancel" type="button">Cancel edit</button>
+        <span id="bMsg" class="msg"></span>
+      </div>
+      <p class="sub" id="coHint" style="margin:18px 0 0">Companies on file. Press <b>Edit</b> to change a company's name or replace its logos — saving rebrands their portals straight away.</p>
+      <div id="coList" class="co-list"></div>
+    </div>
+
+    <div class="card">
+      <h2>Users</h2>
+      <p class="sub">Everyone with an account, and where they land when they sign in. To change an Employee to a Manager (or back), use the Role dropdown in Actions. Their existing email, password, Team ID, and progress are preserved.</p>
+      <div class="tools">
+        <input id="q" placeholder="Search name or email…"/>
+        <select id="fRole">
+          <option value="all">All roles</option>
+          <option value="admin">Admin</option>
+          <option value="employer">Manager</option>
+          <option value="employee">Employee</option>
+          <option value="none">No role</option>
+        </select>
+      </div>
+      <div class="tbl-wrap"><div class="scroll">
+        <table>
+          <thead><tr><th style="width:34px"><input type="checkbox" id="selAllUsers"/></th><th>User</th><th>Role</th><th>Team</th><th>Status</th><th>Training</th><th>Created</th><th>Actions</th></tr></thead>
+          <tbody id="rows"><tr><td colspan="8"><div class="empty">Loading…</div></td></tr></tbody>
+        </table>
+      </div></div>
+      <div id="userBulkBar" style="display:none;margin-top:14px;padding:12px 14px;background:#fff5f5;border:1px solid #f5c6c8;border-radius:10px;align-items:center;justify-content:space-between">
+        <span style="font-size:13px;color:#7f1d1d"><b id="selCount">0</b> user<span id="selPlural">s</span> selected</span>
+        <button id="delSelUsers" class="btn btn-sm" style="border-color:#dc2626;color:#fff;background:#dc2626">Delete selected</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="/hiring/usage/usage-admin.js?v=46"></script>
+<script type="module">
+import {initializeApp, deleteApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword,
+        signOut, sendPasswordResetEmail, updateProfile} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, onSnapshot,
+        serverTimestamp, arrayUnion, writeBatch, getDocs, runTransaction} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+/* ===================================================================
+   CONFIG — the only part you may need to edit.
+
+   ADMIN_EMAILS / ADMIN_UIDS: the only accounts allowed into this console.
+   Either one is enough. The UID is the account's permanent Firebase ID —
+   pinning it means access survives an email change, and the email means
+   access survives the account being deleted and recreated (which gives it
+   a new UID). Firebase Auth checks the password, so nothing secret lives
+   in this file.
+
+   To hand the console to someone else, add their email here AND set
+   their role to Admin in the Users table.
+   =================================================================== */
+const FB = {apiKey:"AIzaSyBgo05aEG-u1lhL14ruIUa2MZ-BMpnTa3E",authDomain:"directme-d5216.firebaseapp.com",projectId:"directme-d5216",storageBucket:"directme-d5216.firebasestorage.app",messagingSenderId:"163232272511",appId:"1:163232272511:web:cbca6f9bbabd31ea222f4a",measurementId:"G-9WHTNJTKNB"};
+const ADMIN_EMAILS = ["justin@truecarehealths.co", "techbrojustenn@gmail.com"];
+const ADMIN_UIDS   = ["EQI1dWuLdoRsG4XUdLS9xHrM5wh1", "hNZS2wE88qPnSohTa4BfWbEkDPv2"];
+
+/* ---------------------------------------------------------------------
+   OWNER_UIDS — the platform owner, and the ONLY thing that actually
+   grants power. It must be identical to the isOwner() list in
+   firestore.rules and storage.rules.
+
+   The distinction matters and it used to be blurred. ADMIN_EMAILS above
+   decides which screen this browser draws; that is routing, and a browser
+   can be lied to. OWNER_UIDS mirrors what the database enforces. Adding
+   somebody to ADMIN_EMAILS now opens the console for them and nothing
+   else — every write they attempt is refused by the rules, and the
+   console says so up front rather than letting them find out halfway
+   through creating a company.
+
+   To genuinely hand over ownership you must edit both rules files and
+   republish them in the Firebase Console. There is no way to do it from
+   the browser, by design: if the client could grant ownership, so could
+   anyone who opened the client.
+   --------------------------------------------------------------------- */
+const OWNER_UIDS = ["EQI1dWuLdoRsG4XUdLS9xHrM5wh1", "hNZS2wE88qPnSohTa4BfWbEkDPv2"];
+const isPlatformOwner = u => !!u && OWNER_UIDS.includes(u.uid);
+const HOME = {admin:"/hiring/", employer:"/hiring/employer/", employee:"/hiring/employee/"};
+/* =================================================================== */
+
+const isAdminEmail = em => ADMIN_EMAILS.map(x => x.toLowerCase()).includes((em||"").trim().toLowerCase());
+const isAdminUser  = u  => !!u && (isAdminEmail(u.email) || ADMIN_UIDS.includes(u.uid));
+
+const app = initializeApp(FB);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const $ = id => document.getElementById(id);
+const show = id => { ["boot","login","admin","norole"].forEach(x => $(x).classList.toggle("hide", x !== id)); };
+const ini = n => ((n||"?").split(" ").filter(Boolean).map(w=>w[0]).slice(0,2).join("")||"?").toUpperCase();
+const norm = r => { r = (r||"").toLowerCase(); return r === "agent" ? "employee" : r === "manager" ? "employer" : r; };
+const roleLabel = r => r === "employer" ? "Manager" : r === "employee" ? "Employee" : r === "admin" ? "Admin" : "No role";
+const AVC = ["#2563eb","#1d4ed8","#db2777","#0891b2","#ca8a04","#16a34a","#dc2626","#0284c7"];
+const col = n => AVC[((n||"?").charCodeAt(0) + ((n||"?").charCodeAt(1)||0)) % AVC.length];
+const esc = s => String(s==null?"":s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const nextParam = new URLSearchParams(location.search).get("next") || "";
+
+/* =====================================================================
+   BRANDED LOGIN LINKS
+   =====================================================================
+
+   /?c=409D-37M-1W6A-A79  paints that company's name and logo on the
+   sign-in card. That is the whole of what the link does.
+
+   It is worth being blunt about what it deliberately does NOT do, because
+   it is the obvious place to get this wrong: the link does not grant
+   membership, imply membership, or influence routing. After sign-in the
+   destination comes from the account's own users/{uid}.teamId, so an
+   AffordaCare employee who opens TrueCare's link still lands in
+   AffordaCare wearing AffordaCare's branding. Nobody joins a company by
+   opening a URL.
+
+   The read hits publicBranding/{teamId}, which is a deliberately thin
+   mirror — display name and two logo data URLs, nothing else. The private
+   teams/{teamId} record (owner, email, contacts, settings) is not
+   readable before sign-in, and is not readable by another company after
+   it either.
+
+   An unknown or malformed code falls back to the neutral door with a
+   quiet line of explanation. It never reports whether a Team ID exists in
+   a way that is useful to someone fishing: a wrong code and a code for a
+   company with no branding on file produce the same neutral page.
+   ===================================================================== */
+
+const LOGIN_BRAND_PARAM = ["c", "co", "team"];      /* c= is the short one we hand out */
+
+const linkCode = (() => {
+  try {
+    const q = new URLSearchParams(location.search);
+    for(const k of LOGIN_BRAND_PARAM){
+      const v = (q.get(k) || "").trim().toUpperCase();
+      /* Shape check before we spend a read: the generated codes are hex
+         groups. Anything else is a typo or someone poking. */
+      if(v && /^[A-Z0-9-]{4,40}$/.test(v)) return v;
+    }
+  } catch(e){}
+  return "";
+})();
+
+/* ---- a company on its own domain ---------------------------------------
+
+   The first attempt at this documented a Netlify rewrite —
+   `https://portal.affordacare.com/  /?c=XXXX  200` — which does not work,
+   and it is worth saying why so nobody tries it again. A 200 rewrite is
+   server-side: Netlify serves the content of the rewritten path while the
+   browser's address bar, and therefore `location.search`, keeps showing what
+   was actually requested. The page would have looked for a `?c=` that the
+   browser never had. A 301/302 would put it there, but then every visitor
+   sees a query string appear on the company's own domain, which rather
+   defeats the point of giving them a domain.
+
+   So the mapping is data, not routing. publicDomains/{hostname} holds a
+   teamId, the console writes it, and this page reads it when there is no
+   `?c=` in the URL. The domain still has to be pointed at this site and
+   authorized in Firebase — see the readme; none of that can be done from a
+   web page. */
+
+let resolvedTeam = linkCode;
+
+async function resolveBrandTeam(){
+  if(linkCode) return linkCode;                 /* an explicit link always wins */
+  let host = "";
+  try { host = (location.hostname || "").toLowerCase(); } catch(e){ return ""; }
+  /* Nothing to look up on the platform's own address, and no point spending
+     a read on localhost while developing. */
+  if(!host || host === "localhost" || host.indexOf(".") < 0) return "";
+
+  /* Try the hostname exactly as the browser has it, then the other www form.
+
+     www is the one piece of a hostname people treat as optional, and the
+     failure it causes here is silent: type "www.portal.example.com" in the
+     console, visit "portal.example.com", and the lookup misses and shows the
+     neutral door. Nothing errors, nothing logs, and it looks like the
+     branding was never saved.
+
+     It also happens the other way round without anyone typing anything wrong.
+     A host with several domains pointed at it usually redirects the aliases
+     to one primary domain, so whichever address a person opens, the hostname
+     the page actually sees is the primary one — which may or may not be the
+     form that got typed here.
+
+     Two cheap reads, only on the sign-in page, only when there is no ?c=. */
+  const tries = [host];
+  const other = host.indexOf("www.") === 0 ? host.slice(4) : "www." + host;
+  if(tries.indexOf(other) < 0) tries.push(other);
+
+  for(const h of tries){
+    try {
+      const s = await getDoc(doc(db, "publicDomains", h));
+      if(s.exists()){
+        const t = (s.data().teamId || "").trim().toUpperCase();
+        if(t) return t;
+      }
+    } catch(e){
+      /* Rules refused or the network is down — a second attempt would fail
+         the same way, so stop rather than doubling the wait. */
+      console.warn("[login] domain lookup failed:", (e && e.code) || e);
+      return "";
+    }
+  }
+  return "";
+}
+
+/* brand.js caches the last company painted in this browser, so a shared
+   machine can open the portal already wearing the previous employee's
+   company. Any change of company clears it. */
+const BRAND_CACHE_KEY = "dm_brand_v1";
+function clearBrandCache(){ try { localStorage.removeItem(BRAND_CACHE_KEY); } catch(e){} }
+function cachedBrandTeam(){
+  try { return (JSON.parse(localStorage.getItem(BRAND_CACHE_KEY) || "null") || {}).teamId || ""; }
+  catch(e){ return ""; }
+}
+
+/* ---- painting the door -------------------------------------------------
+
+   The prefetch in <head> has normally answered before this runs. What is
+   left here is the order things appear in, and the fallbacks.
+
+   The identity block starts blank (class "pending"). It is filled in and
+   revealed in one step, logo and name together, once both are actually
+   ready -- including the logo bitmap itself, which is fetched from Firebase
+   Storage and would otherwise pop in a beat after the name. Nobody sees a
+   half-drawn door, and nobody sees the platform's name on a company's
+   domain.
+
+   Four ways this can end, all of them ending with the card revealed:
+     - cached      paint immediately, no network, then quietly check
+     - prefetched  paint when it lands
+     - unmapped    reveal the neutral DirectMe door, which is correct
+     - stalled     reveal whatever we have after BRAND_WAIT_MS
+
+   The old SDK path is still here and still correct; it now runs only if the
+   prefetch could not (a blocked request, an offline cached page). */
+
+const BRAND_WAIT_MS = 2500;
+const LOGO_WAIT_MS  = 1200;
+
+function revealLogin(){
+  const id = $("lgId");
+  if(id) id.classList.remove("pending");
+}
+
+/* Reveal only once the logo has actually decoded, so the card appears
+   finished rather than assembling itself. Bounded -- a logo that will not
+   load must not hold the door shut. */
+function logoReady(img){
+  if(!img || !img.getAttribute("src")) return Promise.resolve();
+  if(img.complete && img.naturalWidth > 0) return Promise.resolve();
+  const settled = img.decode ? img.decode().catch(() => {})
+                             : new Promise(r => { img.onload = img.onerror = r; });
+  return Promise.race([settled, new Promise(r => setTimeout(r, LOGO_WAIT_MS))]);
+}
+
+function sameBrand(a, b){
+  if(!a || !b) return false;
+  return (a.teamId||"") === (b.teamId||"") && (a.name||"") === (b.name||"") &&
+         (a.logoWide||"") === (b.logoWide||"") && (a.logoMark||"") === (b.logoMark||"");
+}
+
+/* Swap the tab icon, and remember the default so it can be put back when a
+   door turns out not to belong to anybody. Only the 32px link is touched:
+   the apple-touch-icon is what iOS saves to a home screen, and that is read
+   at save time from the markup, not from here. */
+const DEFAULT_FAVICON = "/hiring/icon-32.png";
+function setFavicon(href){
+  try {
+    const link = document.querySelector('link[rel="icon"][sizes="32x32"]')
+              || document.querySelector('link[rel="icon"]');
+    if(link && href) link.href = href;
+  } catch(e){}
+}
+
+async function applyBrand(b){
+  if(!b || b.none || !(b.name || b.logoWide || b.logoMark)){ revealLogin(); return; }
+
+  const wide = b.logoWide || "", mark = b.logoMark || "";
+  const img  = $("lgLogo"), nameEl = $("lgBrand");
+
+  if(img && (wide || mark)){
+    img.src = wide || mark;
+    img.alt = b.name || "";
+    img.removeAttribute("width");
+    img.removeAttribute("height");
+    /* A lockup already contains the company name; showing the big text
+       under it says it twice. A bare mark does not, so keep the text. */
+    if(wide && nameEl) nameEl.classList.add("hide");
+    else if(nameEl) nameEl.classList.remove("hide");
+  }
+  if(nameEl && b.name && !(wide && img)) nameEl.textContent = b.name;
+  if(b.name) document.title = b.name + " \u2014 Sign in";
+  /* The tab and bookmark icon follow the company too. The mark is the one
+     that works small; the wide lockup is unreadable at 16px, so it is only
+     used when a company has no mark on file. Link previews are scraped
+     without JavaScript and keep the static icon in <head>. */
+  setFavicon(mark || wide);
+
+  if(img && (wide || mark)) await logoReady(img);
+  revealLogin();
+
+  /* If the last company painted in this browser was somebody else's, drop
+     it now rather than letting the portal flash it after sign-in. */
+  if(b.teamId && cachedBrandTeam() && cachedBrandTeam() !== b.teamId) clearBrandCache();
+}
+
+/* The original route: two round trips over the SDK. Kept as the fallback
+   for when the prefetch could not run at all. */
+async function brandViaSdk(){
+  const team = await resolveBrandTeam();
+  if(!team) return {none:true};
+  try {
+    const s = await getDoc(doc(db, "publicBranding", team));
+    if(s.exists()){
+      const d = s.data();
+      if(d && (d.name || d.logoWide || d.logoMark))
+        return {teamId:team, name:d.name||"", logoWide:d.logoWide||"", logoMark:d.logoMark||""};
+    }
+  } catch(e){
+    /* Rules refused or the network is down. Neutral door, no noise. */
+    console.warn("[login] branding lookup failed:", (e && e.code) || e);
+  }
+  return {none:true};
+}
+
+async function paintLoginBrand(){
+  /* What this browser saw last time on this exact door. Painted with no
+     network at all, then checked against the prefetch below. */
+  const cached = (window.__dmBrandCached && !window.__dmBrandStale)
+    ? window.__dmBrandCached : null;
+  if(cached) await applyBrand(cached);
+
+  let fresh;
+  try {
+    fresh = await Promise.race([
+      Promise.resolve(window.__dmBrand || null),
+      new Promise(r => setTimeout(() => r(undefined), BRAND_WAIT_MS))
+    ]);
+  } catch(e){ fresh = null; }
+
+  if(fresh === undefined){ revealLogin(); return; }   /* stalled: keep what is up */
+  if(fresh === null) fresh = await brandViaSdk();     /* prefetch could not run */
+
+  if(fresh && !fresh.none){
+    if(!sameBrand(cached, fresh)) await applyBrand(fresh);
+    else revealLogin();
+  } else if(cached){
+    /* Mapped last time, not any more: repaint the neutral door rather than
+       leaving a company's logo on a door that is no longer theirs. */
+    const img = $("lgLogo"), nameEl = $("lgBrand");
+    if(img){ img.src = "/hiring/logo.png"; img.alt = "DirectMe"; }
+    if(nameEl){ nameEl.classList.remove("hide"); nameEl.textContent = "DirectMe"; }
+    document.title = "Onboarding \u2014 Sign in";
+    setFavicon(DEFAULT_FAVICON);
+    revealLogin();
+  } else {
+    revealLogin();
+  }
+}
+
+const AUTH_MSG = {
+  "auth/invalid-credential":"That email and password don't match an account.",
+  "auth/wrong-password":"That email and password don't match an account.",
+  "auth/user-not-found":"That email and password don't match an account.",
+  "auth/invalid-email":"That doesn't look like a valid email address.",
+  "auth/user-disabled":"This account has been disabled. Contact your administrator.",
+  "auth/too-many-requests":"Too many attempts. Wait a moment and try again.",
+  "auth/network-request-failed":"Network problem — check your connection and try again.",
+  "auth/email-already-in-use":"An account with that email already exists.",
+  "auth/weak-password":"Password must be at least 6 characters."
+};
+const authMsg = e => AUTH_MSG[e && e.code] || (e && e.message) || "Something went wrong.";
+
+/* ---------------- login ---------------- */
+function setMsg(el, text, kind){ el.textContent = text || ""; el.className = "msg" + (kind ? " " + kind : ""); }
+
+$("eye").onclick = () => {
+  const i = $("pw");
+  i.type = i.type === "password" ? "text" : "password";
+};
+async function doSignIn(){
+  const em = $("email").value.trim(), pw = $("pw").value;
+  if(!em || !pw){ setMsg($("loginMsg"), "Enter your email and password.", "err"); return; }
+  $("signin").disabled = true; setMsg($("loginMsg"), "Signing in…");
+  try { await signInWithEmailAndPassword(auth, em, pw); }
+  catch(e){ setMsg($("loginMsg"), authMsg(e), "err"); $("signin").disabled = false; }
+}
+$("signin").onclick = doSignIn;
+["email","pw"].forEach(id => $(id).addEventListener("keydown", e => { if(e.key === "Enter") doSignIn(); }));
+$("reset").onclick = async () => {
+  const em = $("email").value.trim();
+  if(!em){ setMsg($("loginMsg"), "Enter your email first, then tap reset.", "err"); return; }
+  try { await sendPasswordResetEmail(auth, em); setMsg($("loginMsg"), "Password reset email sent to " + em + ".", "ok"); }
+  catch(e){ setMsg($("loginMsg"), authMsg(e), "err"); }
+};
+/* A rejected signOut() here leaves the session live. Nothing redirects off
+   this page on its own, so the risk is only that the click looks like it
+   did nothing -- retry once, then say so, rather than failing silently. */
+const consoleSignOut = async () => {
+  try { await signOut(auth); return; } catch(e){}
+  await new Promise(r => setTimeout(r, 600));
+  try { await signOut(auth); }
+  catch(e){
+    console.error("sign-out failed", e);
+    alert("Couldn't sign you out — you're still signed in on this device. Check your connection and try again.");
+  }
+};
+$("signout").onclick = consoleSignOut;
+$("norole-out").onclick = consoleSignOut;
+
+/* ---------------- session routing ---------------- */
+let me = null, myRole = "";
+
+let loginPainted = false;
+
+onAuthStateChanged(auth, async (u) => {
+  if(!u){
+    me = null; myRole = ""; stopWatch(); $("signin").disabled = false;
+    /* Signed out on a shared machine: the next person must not inherit the
+       last one's company logo. */
+    clearBrandCache();
+    /* Paint first, then show. The boot spinner is already on screen and the
+       prefetch started before the SDK loaded, so this almost never waits --
+       and when it does, a spinner is a better thing to look at than another
+       company's name. */
+    if(!loginPainted){ loginPainted = true; await paintLoginBrand(); }
+    show("login");
+    return;
+  }
+  me = u;
+  show("boot");
+  let data = null;
+  try { const s = await getDoc(doc(db, "users", u.uid)); if(s.exists()) data = s.data(); } catch(e){}
+
+  /* Whoever last used this browser may have belonged to a different
+     company. Drop their branding before we hand over to the portal. */
+  const myTeamId = (data && data.teamId) || "";
+  if(cachedBrandTeam() && cachedBrandTeam() !== myTeamId) clearBrandCache();
+  const storedRole = norm(data && data.role);
+  myRole = storedRole;
+
+  /* The allowlist wins. An address on ADMIN_EMAILS opens the console even if
+     its record still says employer or employee — otherwise an account that
+     was set up as something else first could never reach the console. */
+  if(isAdminUser(u)){
+    myRole = "admin";
+    priorRole = storedRole;
+    bootstrapNeeded = storedRole !== "admin";
+  }
+  /* An admin record alone isn't enough — the account must be on a list too.
+     Anyone else with role:admin gets turned away rather than let in. */
+  if(storedRole === "admin" && !isAdminUser(u)){
+    $("noroleWho").textContent = u.email || "";
+    $("noroleTitle").textContent = "Access restricted";
+    $("noroleMsg").textContent = "This console is limited to the platform owner. Your account isn't authorized to open it.";
+    show("norole");
+    return;
+  }
+  if(myRole === "admin"){ openAdmin(); return; }
+  if(myRole === "employer" || myRole === "employee"){
+    const dest = nextParam && nextParam.startsWith("/") ? nextParam : HOME[myRole];
+    location.replace(dest);
+    return;
+  }
+  $("noroleWho").textContent = u.email || "";
+  show("norole");
+});
+
+/* ---------------- admin console ---------------- */
+let bootstrapNeeded = false, priorRole = "";
+let unsubUsers = null, unsubTeams = null;
+let users = [], teams = [];
+
+function stopWatch(){ if(unsubUsers){unsubUsers();unsubUsers=null;} if(unsubTeams){unsubTeams();unsubTeams=null;} }
+
+function openAdmin(){
+  $("meName").textContent = me.displayName || "Administrator";
+  $("meEmail").textContent = me.email || "";
+  $("meAv").textContent = ini(me.displayName || me.email);
+  $("meAv").style.background = col(me.displayName || me.email);
+  show("admin");
+  renderBanner();
+  watch();
+  /* v46: the usage card (hiring/usage/usage-admin.js) asks the server for
+     company usage with this account's ID token; the server re-checks the
+     owner UID, so this flag only decides whether the card is drawn. */
+  const ready = { owner: isPlatformOwner(me), getToken: () => auth.currentUser ? auth.currentUser.getIdToken() : Promise.resolve("") };
+  window.__d1AdminReady = ready;
+  window.dispatchEvent(new CustomEvent("d1:admin-ready", { detail: ready }));
+}
+
+function renderBanner(){
+  const b = $("adminBanner");
+
+  /* Opened the console on the email allowlist, but the rules do not know
+     this UID as the owner. Everything here will be refused. Say so now. */
+  if(!isPlatformOwner(me)){
+    b.innerHTML = '<div class="banner bad"><div><b>This account is not the platform owner.</b> '
+      + 'You reached the console because your email is on <code>ADMIN_EMAILS</code>, but the published '
+      + 'security rules grant ownership by Firebase UID and this account’s UID '
+      + '(<code>' + esc(me && me.uid || "") + '</code>) is not on that list. '
+      + 'Creating companies, creating users and editing branding will all be refused by the database.'
+      + '<div style="margin-top:8px">Fix it by adding that UID to <code>isOwner()</code> in '
+      + '<b>firestore.rules</b> and <b>storage.rules</b>, republishing both in the Firebase Console, '
+      + 'and adding it to <code>OWNER_UIDS</code> in this page.</div></div></div>';
+    return;
+  }
+
+  if(bootstrapNeeded){
+    const wasOther = priorRole && priorRole !== "admin";
+    b.innerHTML = '<div class="banner warn"><div><b>First-run setup.</b> '
+      + (wasOther
+          ? 'Your email is on the admin list, but this account\'s record still says <b>' + esc(priorRole) + '</b>. You can use the console either way. Making it permanent changes this account\'s role to Admin \u2014 if it is currently an employer, it will stop opening the employer CRM and DirectMe as one.'
+          : 'You reached this console through the admin list, but you have no admin record in Firestore yet. Create it so access survives after you change the list in the code.')
+      + '<div style="margin-top:10px"><button class="btn btn-pri btn-sm" id="mkAdmin">'
+      + (wasOther ? 'Make this account an Admin' : 'Create my admin record')
+      + '</button> <span id="mkMsg" class="msg"></span></div></div></div>';
+    $("mkAdmin").onclick = async () => {
+      try {
+        await setDoc(doc(db,"users",me.uid), {
+          uid: me.uid, email: me.email || "", displayName: me.displayName || "Administrator",
+          role: "admin", status: "active", createdAt: serverTimestamp(), createdBy: me.email || ""
+        }, {merge:true});
+        setMsg($("mkMsg"), "Admin record created.", "ok");
+        bootstrapNeeded = false;
+        setTimeout(renderBanner, 1200);
+      } catch(e){ setMsg($("mkMsg"), "Failed: " + (e.message||e), "err"); }
+    };
+  } else b.innerHTML = "";
+}
+
+/* Training is sold per business, not per person: teams/{id}.trainingAddon.
+   Teams created before that (no boolean on the record yet) fall back to the
+   old per-user ticks, and get the flag written once by backfillTrainingFlag. */
+function teamHasTraining(t, user){
+  if(t && typeof t.trainingAddon === "boolean") return t.trainingAddon;
+  if(!t) return false;
+  return users.some(u => u.teamId === t.id && u.trainingAddon === true);
+}
+function teamHasOnboarding(t){ return !t || t.onboardingAddon !== false; }
+let trainingFlagChecked = {}, usersLoaded = false;
+async function backfillTrainingFlag(){
+  if(!usersLoaded || !me || !isPlatformOwner(me)) return;
+  for(const t of teams){
+    if(!t || !t.id || typeof t.trainingAddon === "boolean" || trainingFlagChecked[t.id]) continue;
+    trainingFlagChecked[t.id] = true;
+    const want = users.some(u => u.teamId === t.id && u.trainingAddon === true);
+    try { await setDoc(doc(db,"teams",t.id), {trainingAddon: want}, {merge:true}); }
+    catch(e){ trainingFlagChecked[t.id] = false; console.warn("[admin] could not set Training flag for", t.id, (e && e.code) || e); }
+  }
+}
+
+function watch(){
+  stopWatch();
+  const fail = (e) => {
+    $("rows").innerHTML = '<tr><td colspan="6"><div class="empty">Could not load users: ' + esc(e.code === "permission-denied" ? "Firestore denied access. Publish the firestore.rules from the deploy folder." : (e.message||e)) + '</div></td></tr>';
+  };
+  unsubUsers = onSnapshot(collection(db,"users"), s => {
+    users = s.docs.map(d => ({id:d.id, ...d.data()}));
+    usersLoaded = true;
+    renderRows();
+    renderCompanies();
+    backfillTrainingFlag();
+  }, fail);
+  unsubTeams = onSnapshot(collection(db,"teams"), s => {
+    teams = s.docs.map(d => ({id:d.id, ...d.data()}));
+    $("teamList").innerHTML = teams.map(t =>
+      '<option value="' + esc(t.id) + '">' + esc(t.name || t.ownerName || t.id) + '</option>').join("");
+    syncCoFields();
+    renderCompanies();
+    /* Repair any company whose branded login link has no mirror yet, and
+       clear hostname mappings no company claims any more. */
+    backfillPublicBranding(teams);
+    reconcileDomains(teams);
+    backfillTrainingFlag();
+    renderRows();
+  }, () => {});
+}
+
+function teamName(id){
+  if(!id) return "";
+  const t = teams.find(x => x.id === id);
+  return t ? (t.name || t.ownerName || id) : id;
+}
+function fmtDate(ts){
+  if(!ts) return "—";
+  const d = ts.seconds ? new Date(ts.seconds*1000) : new Date(ts);
+  if(isNaN(d)) return "—";
+  return d.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"});
+}
+
+function renderRows(){
+  const q = $("q").value.trim().toLowerCase();
+  const fr = $("fRole").value;
+  let list = users.slice().map(u => ({...u, _role: norm(u.role)}));
+  if(fr !== "all") list = list.filter(u => fr === "none" ? !u._role : u._role === fr);
+  if(q) list = list.filter(u => ((u.displayName||"") + " " + (u.email||"")).toLowerCase().includes(q));
+  list.sort((a,b) => (a.displayName||a.email||"").localeCompare(b.displayName||b.email||""));
+
+  /* drop anything selected that scrolled out of the current filter/search
+     or no longer exists, so the bulk bar's count always matches reality */
+  const visibleIds = new Set(list.map(u => u.id));
+  for(const id of Array.from(selectedUsers)) if(!visibleIds.has(id) && !users.some(u => u.id === id)) selectedUsers.delete(id);
+
+  if(!list.length){ $("rows").innerHTML = '<tr><td colspan="8"><div class="empty">No users match.</div></td></tr>'; updateBulkBar(); return; }
+
+  $("rows").innerHTML = list.map(u => {
+    const nm = u.displayName || [u.firstName,u.lastName].filter(Boolean).join(" ") || u.email || "Unknown";
+    const r = u._role, disabled = (u.status||"active") === "disabled";
+    const self = u.id === me.uid;   /* never let an admin lock themselves out */
+    return '<tr>'
+      + '<td>' + (self ? '' : '<input type="checkbox" class="uSel" data-uid="' + esc(u.id) + '"' + (selectedUsers.has(u.id) ? ' checked' : '') + '/>') + '</td>'
+      + '<td><div class="who"><div class="av" style="background:' + col(nm) + '">' + esc(ini(nm)) + '</div>'
+      + '<div><b>' + esc(nm) + '</b><span>' + esc(u.email||"") + '</span></div></div></td>'
+      + '<td><span class="pill ' + (r || "none") + '">' + esc(roleLabel(r)) + '</span></td>'
+      + '<td><input class="teamIn" data-uid="' + esc(u.id) + '" list="teamList" value="' + esc(u.teamId||"") + '" placeholder="\u2014" autocomplete="off" style="width:170px;padding:6px 8px;border:1px solid #dbe3ee;border-radius:8px;font-size:12px" title="' + esc(teamName(u.teamId) || "No company") + '"/></td>'
+      + '<td><span class="pill ' + (disabled ? "off" : "employee") + '">' + (disabled ? "Disabled" : "Active") + '</span></td>'
+      + '<td>' + (r === "admin" || !u.teamId ? '<span style="color:#94a3b8;font-size:12px">\u2014</span>'
+              : (teamHasTraining(teams.find(x => x.id === u.teamId), u)
+                  ? '<span class="addon on" title="Set on the business account (Edit it under Companies)">\u2713 Included</span>'
+                  : '<span class="addon" title="Set on the business account (Edit it under Companies)">Not included</span>')) + '</td>'
+      + '<td>' + esc(fmtDate(u.createdAt)) + '</td>'
+      + '<td><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">'
+      + '<select class="roleSel btn-sm" aria-label="Change role for ' + esc(nm) + '" data-uid="' + esc(u.id) + '"' + (self || r === 'admin' ? ' disabled title="Administrator roles are protected"' : '') + ' style="padding:6px 8px;border:1px solid #dbe3ee;border-radius:8px;font-size:12px' + (self || r === 'admin' ? ';opacity:.55' : '') + '">'
+      +   (r === 'admin' ? '<option selected value="admin">Admin (protected)</option>' : (r ? '' : '<option value="" selected disabled>Choose role</option>')
+           + '<option value="employee"' + (r === 'employee' ? ' selected' : '') + '>Employee</option>'
+           + '<option value="manager"' + (r === 'employer' ? ' selected' : '') + '>Manager</option>')
+      + '</select>'
+      + (self ? '<span style="font-size:11.5px;color:#94a3b8;font-weight:600">that\u2019s you</span>'
+              : '<button class="btn btn-sm togg" data-uid="' + esc(u.id) + '" data-on="' + (disabled?'1':'0') + '">' + (disabled ? "Enable" : "Disable") + '</button>')
+       + '<button class="btn btn-sm rename" data-uid="' + esc(u.id) + '">Edit Name</button>'
+      + '<button class="btn btn-sm reset" data-em="' + esc(u.email||"") + '">Reset PW</button>'
+      + '</div></td></tr>';
+  }).join("");
+
+  /* Only the platform owner can change permissions. Never write a role
+     straight from the browser: the server verifies the signed-in owner,
+     protects admins, maps Employee->agent / Manager->employer, and syncs
+     the linked Training account when one exists. */
+  document.querySelectorAll(".roleSel").forEach(el => el.onchange = async () => {
+    const target = users.find(u => u.id === el.dataset.uid);
+    if(!target || !me || !isPlatformOwner(me) || target.id === me.uid || norm(target.role) === "admin"){
+      renderRows(); alert("Only the platform owner can change employee and manager roles."); return;
+    }
+    const previous = norm(target.role), chosen = el.value;
+    if((previous === "employee" ? "employee" : previous === "employer" ? "manager" : "") === chosen) return;
+    const name = target.displayName || target.name || target.email || "This user";
+    if(!confirm("Change " + name + " from " + roleLabel(previous) + " to " + (chosen === "manager" ? "Manager" : "Employee") + "?\n\nTheir next login will open the " + (chosen === "manager" ? "Manager CRM" : "Employee Portal") + ". Their email, password, Team ID, and existing records will stay the same.")){
+      renderRows(); return;
+    }
+    el.disabled = true;
+    try {
+      const token = await me.getIdToken();
+      const response = await fetch("/.netlify/functions/admin-update-role", {
+        method: "POST", headers: {"Content-Type":"application/json", "Authorization":"Bearer " + token},
+        body: JSON.stringify({uid: target.id, role: chosen})
+      });
+      const data = await response.json().catch(() => ({}));
+      if(!response.ok || !data.ok) throw new Error(data.error || "The role was not saved.");
+      const msg = name + " is now a " + (chosen === "manager" ? "Manager" : "Employee") + ". Their next sign-in will use the new portal.";
+      if(data.trainingSync === "pending" || data.trainingSync === "conflict" || data.trainingSync === "failed")
+        alert(msg + "\n\nTraining sync needs attention: " + (data.trainingMessage || "Check the Training integration."));
+      else alert(msg);
+    } catch(err) { alert("Could not change role: " + (err.message || err)); }
+    finally { renderRows(); }
+  });
+  document.querySelectorAll(".togg").forEach(el => el.onclick = async () => {
+    try { await updateDoc(doc(db,"users",el.dataset.uid), {status: el.dataset.on === "1" ? "active" : "disabled"}); }
+    catch(e){ alert("Could not update status: " + (e.message||e)); }
+  });
+  document.querySelectorAll(".teamIn").forEach(el => el.onchange = async () => {
+    const code = el.value.trim().toUpperCase(), t = findTeam(code);
+    /* A Team ID that matches no company would leave this person in an empty
+       workspace, and their Need Help messages with no CRM to arrive in. */
+    if(code && !t){
+      alert('No company has the Team ID "' + code + '". Leave it blank, or use one from the list.');
+      renderRows();
+      return;
+    }
+    try { await updateDoc(doc(db,"users",el.dataset.uid), {teamId: code, company: t ? (t.name||"") : ""}); }
+    catch(e){ alert("Could not change the Team ID: " + (e.message||e)); renderRows(); }
+  });
+  document.querySelectorAll(".rename").forEach(el => el.onclick = async () => {
+    const u = users.find(x => x.id === el.dataset.uid);
+    if(!u) return;
+    const first = prompt("Employee first name:", u.firstName || (u.displayName||u.name||"").trim().split(/\s+/)[0] || "");
+    if(first === null) return;
+    const last = prompt("Employee last name:", u.lastName || (u.displayName||u.name||"").trim().split(/\s+/).slice(1).join(" ") || "");
+    if(last === null) return;
+    const f = first.trim(), l = last.trim();
+    if(!f || !l || f.length > 100 || l.length > 100){
+      alert("Enter a first and last name (100 characters maximum each)."); return;
+    }
+    const full = f + " " + l;
+    if(!confirm('Change "' + (u.displayName||u.email) + '" to "' + full + '"?')) return;
+    el.disabled = true;
+    try {
+      // A single transaction keeps the canonical user and the matching CRM
+      // onboarding contact in sync, without overwriting concurrent CRM edits.
+      const userRef = doc(db,"users",u.id);
+      const crmRef = u.teamId ? doc(db,"crmState",u.teamId) : null;
+      await runTransaction(db, async tx => {
+        const userSnap = await tx.get(userRef);
+        if(!userSnap.exists()) throw new Error("This account no longer exists.");
+        const current = userSnap.data();
+        const teamRef = current.teamId ? doc(db,"crmState",current.teamId) : null;
+        const crmSnap = teamRef ? await tx.get(teamRef) : null;
+        tx.update(userRef, {firstName:f,lastName:l,name:full,displayName:full});
+        if(crmSnap && crmSnap.exists()){
+          const contacts = crmSnap.data().contacts;
+          if(Array.isArray(contacts)){
+            let changed = false;
+            const next = contacts.map(c => {
+              if((c.email||"").trim().toLowerCase() !== (current.email||"").trim().toLowerCase()) return c;
+              changed = true;
+              return {...c,firstName:f,lastName:l};
+            });
+            if(changed) tx.update(teamRef,{contacts:next,_writer:"admin-console",_rev:Date.now()});
+          }
+        }
+      });
+      alert("Name updated. Training and onboarding will show the new name when their data refreshes.");
+    } catch(e){ alert("Could not update name: " + (e.message||e)); }
+    finally { el.disabled = false; }
+  });
+  document.querySelectorAll(".reset").forEach(el => el.onclick = async () => {
+    const em = el.dataset.em;
+    if(!em) return;
+    try { await sendPasswordResetEmail(auth, em); alert("Password reset email sent to " + em); }
+    catch(e){ alert("Could not send reset: " + (e.message||e)); }
+  });
+  document.querySelectorAll(".uSel").forEach(el => el.onchange = () => {
+    if(el.checked) selectedUsers.add(el.dataset.uid); else selectedUsers.delete(el.dataset.uid);
+    updateBulkBar();
+  });
+  const selAll = $("selAllUsers");
+  const selectableIds = list.filter(u => u.id !== me.uid).map(u => u.id);
+  selAll.checked = selectableIds.length > 0 && selectableIds.every(id => selectedUsers.has(id));
+  selAll.onchange = () => {
+    if(selAll.checked) selectableIds.forEach(id => selectedUsers.add(id));
+    else selectableIds.forEach(id => selectedUsers.delete(id));
+    renderRows();
+  };
+  updateBulkBar();
+}
+
+/* the checkbox column feeds a single bulk-delete action at the bottom of the
+   table, rather than a per-row delete button */
+let selectedUsers = new Set();
+function updateBulkBar(){
+  const bar = $("userBulkBar"), n = selectedUsers.size;
+  bar.style.display = n ? "flex" : "none";
+  $("selCount").textContent = n;
+  $("selPlural").textContent = n === 1 ? "" : "s";
+}
+$("delSelUsers").onclick = async () => {
+  const ids = Array.from(selectedUsers);
+  if(!ids.length) return;
+  const names = ids.map(id => {
+    const u = users.find(x => x.id === id);
+    return u ? (u.displayName || [u.firstName,u.lastName].filter(Boolean).join(" ") || u.email || id) : id;
+  });
+  if(!confirm('Delete ' + ids.length + ' user' + (ids.length===1?'':'s') + '?\n\n' + names.join(", ") + '\n\nThis removes their login and their record here \u2014 they will no longer be able to sign in. This cannot be undone.')) return;
+  const btn = $("delSelUsers");
+  btn.disabled = true; btn.textContent = "Deleting\u2026";
+  try {
+    const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : "";
+    const res = await fetch("/.netlify/functions/delete-agents", {
+      method: "POST",
+      headers: {"Content-Type": "application/json", Authorization: "Bearer " + idToken},
+      body: JSON.stringify({uids: ids})
+    });
+    const data = await res.json().catch(() => ({}));
+    if(!res.ok && res.status !== 207){
+      alert("Could not delete: " + (data.error || res.status));
+    } else {
+      selectedUsers.clear();
+      if(data.error) alert(data.error);
+    }
+  } catch(e){
+    alert("Could not delete: " + (e.message || e));
+  } finally {
+    btn.disabled = false; btn.textContent = "Delete selected";
+    renderRows();
+  }
+};
+$("q").oninput = renderRows;
+$("fRole").onchange = renderRows;
+
+/* the role decides which extra fields matter */
+function findTeam(code){
+  const c = (code||"").trim().toUpperCase();
+  return c ? teams.find(x => (x.id||"").toUpperCase() === c) : null;
+}
+function syncCoFields(){
+  const role = $("nRole").value;
+  const admin = role === "admin", employer = role === "employer";
+  $("teamWrap").style.display = admin ? "none" : "flex";
+  $("coWrap").classList.toggle("hide", !employer);
+  $("genTeam").classList.toggle("hide", !employer);
+  if(admin) return;
+
+  const code = $("nTeam").value.trim(), t = findTeam(code), hint = $("teamHint");
+  if(!code){
+    hint.textContent = employer
+      ? "Enter an existing Team ID to join that company, or generate a new one."
+      : "Must match the Team ID of the company this employee works for.";
+    hint.style.color = "";
+  } else if(t){
+    hint.textContent = "\u2713 " + (t.name || t.ownerName || code);
+    hint.style.color = "#16a34a";
+    if(employer && !$("nCo").value.trim()) $("nCo").value = t.name || "";
+  } else if(employer){
+    hint.textContent = "New company \u2014 this Team ID will be created.";
+    hint.style.color = "";
+  } else {
+    hint.textContent = "No company has that Team ID yet.";
+    hint.style.color = "#b91c1c";
+  }
+}
+$("nRole").onchange = syncCoFields;
+$("nTeam").oninput = syncCoFields;
+$("genPw").onclick = () => {
+  const cs = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let s = ""; const a = new Uint32Array(12); crypto.getRandomValues(a);
+  for(let i=0;i<12;i++) s += cs[a[i] % cs.length];
+  $("nPw").value = s;
+  setMsg($("createMsg"), "Password generated — copy it before you create the user.", "ok");
+};
+
+/* Creating a user with the client SDK would normally sign the admin OUT,
+   because createUserWithEmailAndPassword switches the active session.
+   A throwaway secondary app instance keeps this admin session intact.
+
+   The user doc we write is the SAME doc the DirectMe app reads, so one
+   account works in all three places. DirectMe's own schema:
+     employee -> {role:"agent",    teamId, firstName, lastName, name, email, phone, fcmTokens[]}
+     employer -> {role:"employer", teamId, ... } plus a teams/{code} it owns
+   DirectMe also refuses to let an agent join a team that isn't "approved",
+   so companies created here are marked approved up front. */
+
+/* Same shape DirectMe generates for its own team codes:
+   four uppercase hex groups, e.g. 1A2B-3C4D-5E6F-7890 */
+const newTeamCode = () => {
+  const a = new Uint32Array(4); crypto.getRandomValues(a);
+  return Array.from(a, n => (n % 65536).toString(16).toUpperCase().padStart(4,"0")).join("-");
+};
+$("genTeam").onclick = () => {
+  $("nTeam").value = newTeamCode();
+  syncCoFields();
+  setMsg($("createMsg"), "Team ID generated. This becomes the company's code — the employees you add to it use the same one.", "ok");
+};
+
+/* ================= company accounts =================================
+   A company account is a teams/{teamId} record plus two logos. Employees
+   who join with that Team ID can be shown their own company's branding
+   rather than TrueCare's.
+
+   Note on the logo URLs: unlike the onboarding documents, the download
+   URL for a logo IS stored in Firestore. A logo is meant to be looked
+   at by everyone on the team, so a durable link is the point rather
+   than a leak. Identity documents keep the storagePath-only treatment.
+   ================================================================== */
+/* No Cloud Storage here, and that is deliberate.
+
+   Storage left the free tier: on the Spark plan every bucket call returns
+   402 or 403. The SDK has no mapping for 402, so it treats it as worth
+   retrying and grinds through its budget — which is what produced the upload
+   stuck at 0% and then storage/retry-limit-exceeded. It read like a network
+   fault or a rules problem. It was neither: the bucket was simply switched
+   off.
+
+   Firestore is still free, and a logo is small, so the logos live in the team
+   record. See shrinkToDataUrl below. */
+
+/* What the picker accepts before we touch it at all. */
+const LOGO_MAX = 2 * 1024 * 1024;                 /* 2 MB is plenty */
+const LOGO_TYPES = ["image/png", "image/jpeg"];   /* no SVG — it can carry script */
+
+const picked = { wide: null, mark: null };
+
+/* Read the first bytes so a renamed file can't sneak past the extension
+   check. Same approach the employee document uploader uses. */
+async function sniffImage(file){
+  let h;
+  try { h = new Uint8Array(await file.slice(0,8).arrayBuffer()); }
+  catch(e){ return ""; }
+  if(h[0]===0xFF && h[1]===0xD8 && h[2]===0xFF) return "image/jpeg";
+  if(h[0]===0x89 && h[1]===0x50 && h[2]===0x4E && h[3]===0x47) return "image/png";
+  return "";
+}
+
+function safeName(raw){
+  return String(raw||"logo").replace(/[^A-Za-z0-9._-]+/g,"_").replace(/^[._-]+/,"").slice(0,60) || "logo";
+}
+
+/* The picker has three states, and the third is the one that makes editing
+   usable: when you open a company, its existing logo is shown in the box so
+   you can see what is there before deciding to replace it. Uploading is still
+   optional — leave it alone and the logo on file stays. */
+const onFile = { wide: "", mark: "" };
+
+function paintPick(which){
+  const box = $(which === "wide" ? "bWideBox" : "bMarkBox");
+  const num = which === "wide" ? "1" : "2";
+  const p = picked[which];
+  const input = box.querySelector("input[type=file]");
+  box.querySelectorAll(".lbl,.clr,img,.nm,.cur-tag").forEach(el => el.remove());
+  if(!p){
+    box.classList.remove("has");
+    const have = onFile[which];
+    if(have){
+      box.classList.add("cur");
+      const tag = document.createElement("span");
+      tag.className = "cur-tag"; tag.textContent = "On file";
+      const cim = document.createElement("img");
+      cim.src = have; cim.alt = "";
+      const hint = document.createElement("span");
+      hint.className = "nm"; hint.textContent = "Click to replace";
+      box.appendChild(tag); box.appendChild(cim); box.appendChild(hint);
+      return;
+    }
+    box.classList.remove("cur");
+    const sp = document.createElement("span");
+    sp.className = "lbl";
+    sp.textContent = "\u21E7 Upload Image " + num;
+    box.appendChild(sp);
+    return;
+  }
+  box.classList.remove("cur");
+  box.classList.add("has");
+  const img = document.createElement("img");
+  img.src = p.preview; img.alt = "";
+  const nm = document.createElement("span");
+  nm.className = "nm"; nm.textContent = p.file.name;
+  const clr = document.createElement("button");
+  clr.type = "button"; clr.className = "clr"; clr.textContent = "\u00D7";
+  clr.title = "Remove";
+  clr.onclick = (ev) => {
+    ev.preventDefault(); ev.stopPropagation();
+    URL.revokeObjectURL(p.preview);
+    picked[which] = null; input.value = ""; paintPick(which);
+  };
+  box.appendChild(img); box.appendChild(nm); box.appendChild(clr);
+}
+
+async function choose(which, input){
+  const f = input.files && input.files[0];
+  if(!f) return;
+  const fail = (why) => { input.value = ""; picked[which] = null; paintPick(which);
+                          setMsg($("bMsg"), why, "err"); };
+  if(f.size > LOGO_MAX) return fail(f.name + " is " + (f.size/1024/1024).toFixed(1) + " MB. Logos must be under 2 MB.");
+  const sniffed = await sniffImage(f);
+  if(!sniffed) return fail(f.name + " isn't a PNG or JPG. (SVG isn't accepted — it can carry script.)");
+  if(picked[which]) URL.revokeObjectURL(picked[which].preview);
+  picked[which] = { file: f, contentType: sniffed, preview: URL.createObjectURL(f) };
+  setMsg($("bMsg"), "", "");
+  paintPick(which);
+}
+
+$("bWide").onchange = (e) => choose("wide", e.target);
+$("bMark").onchange = (e) => choose("mark", e.target);
+
+$("bGen").onclick = () => {
+  $("bTeam").value = newTeamCode();
+  setMsg($("bMsg"), "Team ID generated. Give this to the company's employees so they join the right account.", "ok");
+};
+
+/* ---- can this account write a logo at all? ------------------------------
+
+   The console lets you in on ADMIN_EMAILS. Firestore does not care about that
+   list: firestore.rules allows writes to teams/{id} only when users/{uid}
+   says role == 'admin'. An account can be all the way inside this console and
+   still be refused, which is a confusing place to find out. One cheap read up
+   front turns that into a sentence. */
+/* Used to check that this account's users/ record said role:"admin", back
+   when logos went to Firebase Storage and the Storage rules read that field.
+   Both halves of that are now out of date: logos are shrunk to data URLs and
+   stored on the team record itself, and ownership is a UID in the rules
+   rather than a role in a document. So this is the check that actually
+   matches what the database will do. */
+async function canWriteBranding(){
+  if(!me || !me.uid) return "You are not signed in.";
+  if(!isPlatformOwner(me))
+    return "Saving is refused: the security rules grant company management to the "
+         + "platform owner's Firebase UID, and this account (" + (me.uid || "") + ") is not on that list.";
+  return "";
+}
+
+/* How wide each logo is kept, in pixels.
+
+   These are display sizes doubled, so they stay sharp on a retina screen and
+   no sharper. Image 1 is shown at up to 206px in the employee sidebar and
+   about that in the employer header; Image 2 never exceeds ~52px. Storing
+   anything larger costs egress on every page load for pixels nobody sees. */
+const LOGO_DIM = { wide: 480, mark: 256 };
+
+/* Each logo has to stay well inside the 1 MiB Firestore document limit, and
+   the team record is re-read by every signed-in browser, so this is really an
+   egress budget rather than a storage one. */
+const LOGO_BUDGET = 120 * 1024;
+
+function loadImage(file){
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const im = new Image();
+    im.onload  = () => { URL.revokeObjectURL(url); resolve(im); };
+    im.onerror = () => { URL.revokeObjectURL(url); reject(new Error("that file isn't a readable image")); };
+    im.src = url;
+  });
+}
+
+/* Downscale to display size and hand back a data URL.
+
+   PNG, always: a logo with a transparent background turns into a white box
+   the moment it becomes a JPEG, and both of these sit on dark navy bars. If
+   the PNG still comes out over budget the image is halved and tried again —
+   detailed artwork compresses badly, and a logo that needs more than 120 KB
+   at 480px wide is a photograph, not a mark. */
+async function shrinkToDataUrl(file, kind){
+  const im  = await loadImage(file);
+  if(!im.width || !im.height) throw new Error("that image has no dimensions");
+
+  let dim = LOGO_DIM[kind] || 480;
+  for(let attempt = 0; attempt < 4; attempt++){
+    const scale = Math.min(1, dim / im.width);
+    const w = Math.max(1, Math.round(im.width  * scale));
+    const h = Math.max(1, Math.round(im.height * scale));
+
+    const cv = document.createElement("canvas");
+    cv.width = w; cv.height = h;
+    const cx = cv.getContext("2d");
+    cx.imageSmoothingEnabled = true;
+    cx.imageSmoothingQuality = "high";
+    cx.drawImage(im, 0, 0, w, h);
+
+    const url = cv.toDataURL("image/png");
+    if(url.length <= LOGO_BUDGET) return { url, w, h, bytes: url.length, contentType: "image/png" };
+    dim = Math.round(dim / 2);
+  }
+  throw new Error("that logo is too detailed to store — try a simpler or smaller image");
+}
+
+/* Same signature the Storage version had, so the save path is untouched.
+   `url` is a data URL now rather than a download link; every reader of this
+   field treats it as an opaque string. */
+async function putLogo(teamId, which, p, onPct){
+  if(onPct) onPct(10);
+  const out = await shrinkToDataUrl(p.file, which);
+  if(onPct) onPct(100);
+  return {
+    url:         out.url,
+    contentType: out.contentType,
+    size:        out.bytes,
+    width:       out.w,
+    height:      out.h,
+    storedIn:    "firestore",
+    name:        safeName(p.file.name)
+  };
+}
+
+/* ---- per-company contacts ------------------------------------------------
+
+   The employee portal used to hardcode TrueCare's five onboarding staff and
+   tell every agent to cc TrueCare's contracting manager. Adding a second
+   company made that a real problem rather than a cosmetic one: AffordaCare's
+   new hires would have emailed TrueCare.
+
+   The console stores them on the team record and the portal reads them from
+   there. The text format is one person per line, bar-separated, because a
+   five-person directory is faster to paste and edit as text than to click
+   through a repeater — and it round-trips cleanly.
+
+       Name | Role | Email | Phone
+
+   Anything after the fourth bar is ignored; missing trailing fields are
+   treated as blank, so "Ellard Marion | Contracting Manager | e@x.co" works. */
+
+function parseContacts(text){
+  const out = [];
+  String(text || "").split(/\r?\n/).forEach(line => {
+    const raw = line.trim();
+    if(!raw) return;
+    const parts = raw.split("|").map(s => s.trim());
+    const [n, r, e, p] = [parts[0]||"", parts[1]||"", parts[2]||"", parts[3]||""];
+    if(!n && !e) return;                  /* a line of bars is not a person */
+    out.push({n, r, e, p});
+  });
+  return out;
+}
+
+function contactsToText(list){
+  if(!Array.isArray(list)) return "";
+  return list.map(m => [
+    m.n || m.name || "", m.r || m.role || "", m.e || m.email || "", m.p || m.phone || ""
+  ].join(" | ")).join("\n");
+}
+
+/* A contact line that claims an email but doesn't look like one is almost
+   always a mistyped bar, and it would render as a dead mailto: link. */
+function badContactLines(list){
+  const bad = [];
+  list.forEach((m, i) => {
+    if(!m.e) bad.push("line " + (i+1) + " (" + (m.n || "no name") + ") has no email");
+    else if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m.e)) bad.push('line ' + (i+1) + ' — "' + m.e + '" is not an email address');
+  });
+  return bad;
+}
+
+/* ---- custom domains ------------------------------------------------------
+
+   People paste all sorts of things into a "domain" box: a full URL, a
+   trailing slash, a stray port, an uppercase host. Normalise to the bare
+   lowercase hostname, because that is exactly what the login page compares
+   against `location.hostname`. Anything we cannot reduce to a hostname is
+   rejected rather than stored in a shape that will never match. */
+function normalizeHost(raw){
+  let s = String(raw || "").trim().toLowerCase();
+  if(!s) return "";
+  s = s.replace(/^[a-z]+:\/\//, "");   /* scheme */
+  s = s.replace(/[/?#].*$/, "");       /* path, query, fragment */
+  s = s.replace(/:\d+$/, "");          /* port */
+  s = s.replace(/\.$/, "");            /* the root dot nobody means to type */
+  return s;
+}
+
+function badHost(host){
+  if(!host) return "";
+  if(host.length > 253) return "that domain is too long";
+  if(host.indexOf(".") < 0) return "a custom domain needs a dot in it, like portal.affordacare.com";
+  if(!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(host))
+    return '"' + host + '" is not a valid hostname';
+  return "";
+}
+
+/* A company may answer to several hostnames. Equity Core and AffordaCare
+   are the case that prompted this: two domains, one onboarding portal, one
+   company record.
+
+   The field used to hold a single string. It now holds a list, and
+   domainsOf() reads either shape so records written before this change keep
+   working untouched. */
+function domainsOf(team){
+  if(!team) return [];
+  if(Array.isArray(team.customDomains))
+    return team.customDomains.map(normalizeHost).filter(Boolean);
+  const one = normalizeHost(team.customDomain);
+  return one ? [one] : [];
+}
+
+/* One hostname per line in the box. Deduplicated, because writing the same
+   mapping twice in one batch is an error Firestore would reject outright. */
+function parseDomains(text){
+  const out = [];
+  String(text || "").split(/[\r\n,]+/).forEach(line => {
+    const h = normalizeHost(line);
+    if(h && out.indexOf(h) < 0) out.push(h);
+  });
+  return out;
+}
+
+function domainsToText(list){ return (list || []).join("\n"); }
+
+/* What has to happen to publicDomains for this save, worked out from the
+   company record as it was BEFORE the save rather than from the live feed.
+
+   Pure, and separated out so the ordering can be tested: the bug this
+   replaces was not faulty logic but a stale read — `teams` is an onSnapshot
+   feed that can deliver the new record mid-handler, at which point old and
+   new compared equal and the cleanup was skipped. Pass the snapshot taken
+   before the first await and that cannot happen.
+
+   With a list rather than a single value the shape is the same, just set
+   arithmetic: everything in the new list gets written (re-writing an
+   unchanged mapping is harmless and self-healing if one ever went missing),
+   and anything the company used to claim and no longer does gets cleared. */
+function planDomainChange(before, nextDomains){
+  const was  = domainsOf(before);
+  const next = Array.isArray(nextDomains) ? nextDomains
+             : (nextDomains ? [normalizeHost(nextDomains)] : []);
+  return {
+    write: next.slice(),
+    clear: was.filter(h => next.indexOf(h) < 0)
+  };
+}
+
+/* Why the save is one batch, and not three writes in a row.
+   -----------------------------------------------------------------------
+   Taking the snapshot before the first await fixed the plan being computed
+   from stale data. It did not fix what happens when the plan is right and a
+   write fails.
+
+   Sequence that bit: save with a new domain -> the team record is written ->
+   the delete of the old mapping fails. The message said "try saving again",
+   but saving again re-reads the team record, which now says the NEW domain,
+   so `before.customDomain === next` and the plan comes back with nothing to
+   clear. The old hostname keeps resolving to this company forever, and no
+   amount of retrying finds it, because the only record of it was the field
+   the first save already overwrote.
+
+   Making the retry smarter would mean persisting a pending-cleanup list and
+   then worrying about that list going stale too. The honest fix is to stop
+   creating the inconsistent state: Firestore's writeBatch applies every
+   operation or none of them. If clearing the old mapping fails, the team
+   record is not updated either, so `before` still holds the old domain and
+   the next save computes exactly the same plan. The retry works because
+   there is nothing to remember.
+
+   Everything that must agree about which hostname belongs to which company
+   goes in the batch. Logos and the branding mirror stay outside it — those
+   are idempotent, self-repairing on the next save, and the branding mirror
+   has a backfill pass of its own. */
+function buildCompanySave(teamId, rec, plan){
+  const batch = writeBatch(db);
+  batch.set(doc(db, "teams", teamId), rec, {merge: true});
+  (plan.write || []).forEach(host => {
+    batch.set(doc(db, "publicDomains", host), {
+      host: host, teamId: teamId, updatedAt: serverTimestamp()
+    });
+  });
+  (plan.clear || []).forEach(host => {
+    batch.delete(doc(db, "publicDomains", host));
+  });
+  return batch;
+}
+
+/* Orphans from before this change, and from any write that went missing for
+   another reason. The console owns publicDomains, so it can also be the
+   thing that notices when a hostname points at a company that no longer
+   claims it.
+
+   Only ever removes a mapping that no team record claims; it never rewrites
+   or repoints one, because a disagreement between two companies about a
+   hostname is not something to resolve automatically. */
+let domainsReconciled = false;
+async function reconcileDomains(list){
+  if(domainsReconciled || !list.length) return;
+  domainsReconciled = true;
+  const claimed = new Set();
+  list.forEach(t => domainsOf(t).forEach(h => claimed.add(h)));
+  try {
+    const snap = await getDocs(collection(db, "publicDomains"));
+    for(const d of snap.docs){
+      const host = d.id;
+      if(claimed.has(host)) continue;
+      const pointsAt = (d.data() || {}).teamId || "";
+      /* If some company still claims this host under a different id, leave
+         it: that is a conflict for a person to look at, not a cleanup. */
+      if(list.some(t => t.id === pointsAt && domainsOf(t).indexOf(host) >= 0)) continue;
+      try {
+        await deleteDoc(doc(db, "publicDomains", host));
+        console.info("[admin] removed orphaned domain mapping", host, "->", pointsAt);
+      } catch(e){
+        console.warn("[admin] could not remove orphaned mapping", host, (e && e.code) || e);
+        domainsReconciled = false;
+      }
+    }
+  } catch(e){
+    console.warn("[admin] domain reconcile skipped:", (e && e.code) || e);
+    domainsReconciled = false;
+  }
+}
+
+/* ---- the public branding mirror -----------------------------------------
+
+   teams/{id} is private: it carries the owner's name and email, the company
+   contacts, and whatever settings get added later. A branded login link has
+   to show a name and a logo to someone who has not signed in yet, so opening
+   teams/ to the world is not an option.
+
+   So the console mirrors the two or three harmless fields into
+   publicBranding/{id}, which is readable by anyone holding the exact Team ID
+   and listable by nobody. Everything private stays where it was.
+
+   Called on every create and every edit, and backfilled for companies that
+   pre-date this change — see backfillPublicBranding below. */
+async function syncPublicBranding(teamId, name, wideUrl, markUrl){
+  await setDoc(doc(db, "publicBranding", teamId), {
+    teamId:    teamId,
+    name:      name || "",
+    logoWide:  wideUrl || "",
+    logoMark:  markUrl || "",
+    updatedAt: serverTimestamp()
+  });
+}
+
+/* Companies created before branded links existed have no mirror, so their
+   link would open the neutral door. Rather than making that a manual chore,
+   the console repairs them: whenever the team list arrives, any company whose
+   mirror is missing or out of date gets written once.
+
+   Quiet by design — it is a data fix, not a feature, and it only ever writes
+   fields that are already in the team record. */
+let mirrorChecked = {};
+async function backfillPublicBranding(list){
+  for(const t of list){
+    if(!t || !t.id || mirrorChecked[t.id]) continue;
+    mirrorChecked[t.id] = true;
+    const wide = (t.logoWide && t.logoWide.url) || "";
+    const mark = (t.logoMark && t.logoMark.url) || "";
+    const want = {name: t.name || "", logoWide: wide, logoMark: mark};
+    try {
+      const s = await getDoc(doc(db, "publicBranding", t.id));
+      const have = s.exists() ? s.data() : null;
+      if(have && have.name === want.name
+              && (have.logoWide || "") === want.logoWide
+              && (have.logoMark || "") === want.logoMark) continue;
+      await syncPublicBranding(t.id, want.name, want.logoWide, want.logoMark);
+      console.info("[admin] public branding synced for", t.id);
+    } catch(e){
+      /* Not fatal: the company still works, its branded link just shows the
+         neutral door until this succeeds. */
+      console.warn("[admin] could not sync public branding for", t.id, (e && e.code) || e);
+      mirrorChecked[t.id] = false;
+    }
+  }
+}
+
+/* ---- create, or edit one that already exists ----------------------------
+
+   Editing matters more than it sounds. A company account is written in two
+   steps — the teams/{id} record first, so the Storage rules can see the team
+   exists when the logo uploads are checked, then the logos. If the second
+   step fails (a slow link timing out is the usual way), the company exists
+   with no branding, and the duplicate-ID guard then refuses to let you fix
+   it. Selecting the company puts the panel into edit mode instead. */
+
+let editing = "";           /* Team ID being edited, "" when creating */
+
+function setMode(teamId){
+  editing = teamId || "";
+  const t = editing ? teams.find(x => x.id === editing) : null;
+  $("bTitle").textContent = t ? "Edit " + (t.name || t.id) : "Create Business Account";
+  $("bSub").textContent   = t
+    ? "Change the name, or upload a logo to replace the one on file. Anything you leave empty stays as it is."
+    : "Create a company account and assign its branding and Team ID. Its employees see this name and these logos everywhere in the portals.";
+  $("bCreate").textContent = t ? "Save changes" : "Create New Business Account";
+  $("bCancel").classList.toggle("hide", !t);
+  $("bGen").classList.toggle("hide", !!t);
+  $("bTeam").disabled = !!t;                  /* the code is the identity */
+  $("bCo").value   = t ? (t.name || "") : "";
+  $("bTeam").value = t ? t.id : "";
+  $("bContacts").value = t ? contactsToText(t.contacts) : "";
+  $("bCc").value       = t ? (t.contractingCc || "") : "";
+  $("bUpline").value   = t ? (t.uplineName || "") : "";
+  $("bDomain").value   = t ? domainsToText(domainsOf(t)) : "";
+  $("bOnboarding").checked = t ? teamHasOnboarding(t) : false;
+  $("bTraining").checked = t ? teamHasTraining(t) : false;
+  onFile.wide = (t && t.logoWide && t.logoWide.url) || "";
+  onFile.mark = (t && t.logoMark && t.logoMark.url) || "";
+  ["wide","mark"].forEach(k => {
+    if(picked[k]) URL.revokeObjectURL(picked[k].preview);
+    picked[k] = null;
+    const inp = $(k === "wide" ? "bWide" : "bMark"); if(inp) inp.value = "";
+    paintPick(k);
+  });
+  setMsg($("bMsg"), "", "");
+  renderCompanies();
+  if(t){
+    const h = $("bTitle");
+    if(h && h.scrollIntoView) h.scrollIntoView({behavior:"smooth", block:"center"});
+    const nm = $("bCo"); if(nm) nm.focus();
+  }
+}
+
+$("bCancel").onclick = () => setMode("");
+
+$("bCreate").onclick = async () => {
+  const name = $("bCo").value.trim();
+  const team = editing || $("bTeam").value.trim().toUpperCase();
+  if(!name) return setMsg($("bMsg"), "Give the company a name.", "err");
+  if(!$("bOnboarding").checked && !$("bTraining").checked) return setMsg($("bMsg"), "Select at least one add-on: Onboarding or Training.", "err");
+  if(!team) return setMsg($("bMsg"), "Enter a Team ID, or press Generate Team ID.", "err");
+
+  const contacts = parseContacts($("bContacts").value);
+  const bad = badContactLines(contacts);
+  if(bad.length) return setMsg($("bMsg"),
+    "Fix the onboarding team box first — " + bad.join("; ") +
+    ". The format is Name | Role | Email | Phone.", "err");
+  const cc = $("bCc").value.trim();
+  if(cc && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cc))
+    return setMsg($("bMsg"), "The contracting cc address doesn't look like an email address.", "err");
+  const upline = $("bUpline").value.trim();
+
+  const domains = parseDomains($("bDomain").value);
+  for(const d of domains){
+    const why = badHost(d);
+    if(why) return setMsg($("bMsg"), "Custom domains: " + why + ".", "err");
+  }
+  /* A hostname points at exactly one company. Silently repointing somebody
+     else's would break their sign-in page without anyone noticing. */
+  for(const d of domains){
+    const owner = teams.find(x => x.id !== team && domainsOf(x).indexOf(d) >= 0);
+    if(owner) return setMsg($("bMsg"),
+      d + " is already pointed at " + (owner.name || owner.id) +
+      ". Remove it there first.", "err");
+  }
+
+  if(!editing){
+    const clash = teams.find(t => (t.id||"").toUpperCase() === team);
+    if(clash) return setMsg($("bMsg"),
+      "Team ID " + team + " already belongs to " + (clash.name || "another company") +
+      ". Generate a new one, or click that company below to edit it.", "err");
+  }
+
+  /* Check the one thing Storage will check, before spending a minute on an
+     upload it was always going to refuse. */
+  if(picked.wide || picked.mark){
+    const why = await canWriteBranding();
+    if(why) return setMsg($("bMsg"), why, "err");
+  }
+
+  /* Snapshot what this company looked like BEFORE anything is written.
+
+     `teams` is an onSnapshot feed, so it updates itself the moment Firestore
+     acknowledges a write \u2014 including partway through this handler, while we
+     are awaiting something else. Reading "the old domain" from it after the
+     save was a race: often the feed had already delivered the new record, the
+     old and new domains compared equal, and the cleanup below was skipped.
+     The stale publicDomains entry then kept pointing a hostname at a company
+     that no longer claims it.
+
+     Anything we need to compare against the incoming values is captured here,
+     before the first await, where it cannot move underneath us. */
+  const before = teams.find(x => x.id === team) || {};
+  const prevWide  = (before.logoWide && before.logoWide.url) || "";
+  const prevMark  = (before.logoMark && before.logoMark.url) || "";
+
+  $("bCreate").disabled = true;
+  const step = (txt) => setMsg($("bMsg"), txt, "");
+  step(editing ? "Saving\u2026" : "Creating company account\u2026");
+  try {
+    /* The record lands first so the Storage rules can see the team exists
+       when the logo uploads are checked. Contacts and the cc address go with
+       it on both paths — an edit that only changes a phone number still has
+       to save. */
+    const rec = {name: name, contacts: contacts, contractingCc: cc,
+                 uplineName: upline,
+                 onboardingAddon: $("bOnboarding").checked,
+                 trainingAddon: $("bTraining").checked,
+                 customDomains: domains,
+                 /* the pre-list field, blanked so nothing reads a stale
+                    single value out of a record that now has a list */
+                 customDomain: ""};
+    if(!editing){
+      rec.code = team;
+      rec.status = "approved";
+      rec.createdAt = serverTimestamp();
+      rec.createdBy = (me && me.email) || "";
+    }
+    /* The company record and its hostname mapping move together or not at
+       all — see the note on buildCompanySave. If this throws, nothing
+       changed, `before` still describes the company as it is, and pressing
+       Save again computes the identical plan. */
+    await buildCompanySave(team, rec, planDomainChange(before, domains)).commit();
+
+    const brand = {};
+    if(picked.wide) brand.logoWide = await putLogo(team, "wide", picked.wide,
+      pct => step("Preparing Image 1\u2026"));
+    if(picked.mark) brand.logoMark = await putLogo(team, "mark", picked.mark,
+      pct => step("Preparing Image 2\u2026"));
+    if(Object.keys(brand).length) await setDoc(doc(db,"teams",team), brand, {merge:true});
+
+    /* Keep the branded login link in step with what was just saved. A logo
+       swapped here changes that company's sign-in page too. */
+    await syncPublicBranding(
+      team, name,
+      (brand.logoWide && brand.logoWide.url) || prevWide,
+      (brand.logoMark && brand.logoMark.url) || prevMark
+    );
+    mirrorChecked[team] = true;
+
+    /* The domain mapping was handled in the batch above. Nothing to do here,
+       and nothing to warn about: there is no longer a state where the record
+       says one thing and publicDomains says another. */
+    const domainWarning = "";
+
+    const wasEditing = !!editing;
+    setMode("");
+    setMsg($("bMsg"), (wasEditing
+      ? name + " updated. Open tabs pick the change up without reloading."
+      : name + " created with Team ID " + team +
+        ". Add employees to it using that ID in Create New User above, and hand them "
+        + "this company's sign-in link with Copy link below.") + domainWarning,
+      domainWarning ? "err" : "ok");
+  } catch(e){
+    const code = (e && (e.code || e.message)) || "error";
+    /* The full object, including serverResponse, so the console has the real
+       answer even when the sentence below is only an educated guess. */
+    console.error("[admin] company account failed:", code, e, e && e.serverResponse);
+    const saved = teams.some(t => t.id === team);
+    const tail = saved
+      ? " The company itself is saved \u2014 press Edit on it below and add the logo once this is sorted."
+      : "";
+    let why;
+    if(/permission-denied|insufficient/i.test(code))
+      why = "Firestore refused the write. Publish firestore.rules from the deploy folder, and check "
+          + "this account's record says role: admin." + tail;
+    else if(/too detailed|no dimensions|readable image/i.test(code))
+      why = code + ".";
+    else if(/longer than|exceeds the maximum size|invalid-argument/i.test(code))
+      why = "That logo is too large to store in the team record. Try a smaller or simpler image." + tail;
+    else
+      why = "Couldn't save the company account: " + code + tail;
+    setMsg($("bMsg"), why + " \u2014 the browser console has the full error.", "err");
+  } finally { $("bCreate").disabled = false; }
+};
+
+/* the companies that exist, what branding each one actually has, and a way
+   in to fix any that are missing some */
+function renderCompanies(){
+  const el = $("coList");
+  if(!el) return;
+  if(!teams.length){
+    el.className = "co-empty";
+    el.textContent = "No company accounts yet. Create one above.";
+    $("coHint").classList.add("hide");
+    return;
+  }
+  $("coHint").classList.remove("hide");
+  el.className = "co-list";
+  el.innerHTML = "";
+  teams.forEach(t => {
+    const logo = (t.logoWide && t.logoWide.url) || (t.logoMark && t.logoMark.url) || "";
+    const missing = [];
+    if(!(t.logoWide && t.logoWide.url)) missing.push("Image 1");
+    if(!(t.logoMark && t.logoMark.url)) missing.push("Image 2");
+    /* A company missing these shows its employees a "not set up yet" notice
+       where their onboarding instructions should be. That is the safe
+       failure, but it is still a failure — so it gets a pill. */
+    const unset = [];
+    if(!(Array.isArray(t.contacts) && t.contacts.length)) unset.push("onboarding team");
+    if(!t.contractingCc) unset.push("cc address");
+    if(!t.uplineName)    unset.push("upline name");
+
+    const row = document.createElement("div");
+    row.className = "co-row" + (editing === t.id ? " on" : "");
+    row.innerHTML =
+      (logo ? '<img src="' + esc(logo) + '" alt=""/>' : '') +
+      '<span class="nm">' + esc(t.name || t.ownerName || t.id) + '</span>' +
+      (missing.length ? '<span class="warn">no ' + esc(missing.join(" or ")) + '</span>' : '') +
+      (unset.length ? '<span class="warn">no ' + esc(unset.join(", ")) + '</span>' : '') +
+      (teamHasOnboarding(t) ? '<span class="addon on" style="margin-left:8px">\u2713 Onboarding</span>' : '') +
+      (teamHasTraining(t) ? '<span class="addon on" style="margin-left:8px">\u2713 Training</span>' : '') +
+      (!teamHasOnboarding(t) && !teamHasTraining(t) ? '<span class="addon">No add-ons</span>' : '') +
+      '<span class="id">' + esc(t.id) + '</span>';
+
+    /* The company's branded sign-in link. Absolute, because this gets
+       pasted into an email or a welcome packet, not typed. */
+    const link = location.origin + "/?c=" + encodeURIComponent(t.id);
+    const cp = document.createElement("button");
+    cp.type = "button";
+    cp.className = "ed";
+    cp.textContent = "Copy link";
+    cp.title = link;
+    cp.setAttribute("aria-label", "Copy the branded sign-in link for " + (t.name || t.id));
+    cp.onclick = async () => {
+      const done = () => { cp.textContent = "Copied"; setTimeout(() => { cp.textContent = "Copy link"; }, 1400); };
+      try { await navigator.clipboard.writeText(link); done(); }
+      catch(e){
+        /* clipboard API needs a secure context and permission; on a plain
+           http preview it throws. Fall back to selecting it for them. */
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = link; ta.style.position = "fixed"; ta.style.opacity = "0";
+          document.body.appendChild(ta); ta.select();
+          document.execCommand("copy"); document.body.removeChild(ta); done();
+        } catch(e2){ window.prompt("Copy this company's sign-in link:", link); }
+      }
+    };
+    row.appendChild(cp);
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "ed";
+    btn.textContent = editing === t.id ? "Editing\u2026" : "Edit";
+    btn.setAttribute("aria-label", "Edit " + (t.name || t.id));
+    btn.onclick = () => setMode(editing === t.id ? "" : t.id);
+    row.appendChild(btn);
+    el.appendChild(row);
+  });
+}
+
+/* Shared account-creation core used by both the single "Create User" button
+   and the bulk CSV importer below. Takes an already-open secondary Auth
+   instance (secAuth) so bulk imports can reuse ONE throwaway app across
+   many rows instead of spinning one up per person. */
+async function provisionUser({first, last, email, phone, role, password, team, companyNameInput}, secAuth){
+  const name = (first + " " + last).trim();
+  const existing = findTeam(team);
+  let companyName = "";
+  if(role === "admin"){ team = ""; }
+  else if(role === "employer"){
+    companyName = companyNameInput || (existing ? existing.name || "" : "");
+    await setDoc(doc(db,"teams",team), {
+      name: companyName, code: team, status: "approved",
+      createdAt: serverTimestamp(), createdBy: me.email || ""
+    }, {merge:true});
+  } else {
+    companyName = existing ? (existing.name || "") : "";
+  }
+
+  const cred = await createUserWithEmailAndPassword(secAuth, email, password);
+  const uid = cred.user.uid;
+  try { await updateProfile(cred.user, {displayName: name}); } catch(e){}
+
+  const storedRole = role === "employee" ? "agent" : role;   // DirectMe calls employees "agent"
+  await setDoc(doc(db, "users", uid), {
+    uid, role: storedRole, teamId: team,
+    firstName: first, lastName: last, name,
+    displayName: name, email, phone,
+    company: companyName, fcmTokens: [],
+    status: "active", createdAt: serverTimestamp(), createdBy: me.email || ""
+  });
+
+  if(role === "employee" && team){
+    const contactId = "id_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2,9);
+    await setDoc(doc(db, "crmState", team), {
+      contacts: arrayUnion({
+        id: contactId, firstName: first, lastName: last,
+        npn: "", phone, email, workEmail: "",
+        hired: "scheduled", customFields: [], notes: [], progress: {},
+        createdAt: Date.now()
+      }),
+      _writer: "admin-console", _rev: Date.now()
+    }, {merge: true});
+  }
+
+  if(role === "employer" && team){
+    const t = findTeam(team);
+    if(!t || !t.ownerId){
+      await setDoc(doc(db,"teams",team), {
+        ownerId: uid, ownerEmail: email, ownerName: name, status: "approved"
+      }, {merge:true});
+    }
+  }
+
+  const where = role === "admin" ? "this console"
+              : role === "employer" ? ("the CRM for " + (companyName || team))
+              : ("the onboarding portal for " + (companyName || team));
+  return {name, where};
+}
+
+$("createUser").onclick = async () => {
+  const first = $("nFirst").value.trim(),
+        last  = $("nLast").value.trim(),
+        em    = $("nEmail").value.trim(),
+        pw    = $("nPw").value,
+        uiRole= $("nRole").value,
+        phone = $("nPhone").value.trim(),
+        coIn  = $("nCo").value.trim();
+  let   team  = $("nTeam").value.trim().toUpperCase();
+
+  if(!first){ setMsg($("createMsg"), "Enter a first name.", "err"); return; }
+  if(!last){ setMsg($("createMsg"), "Enter a last name.", "err"); return; }
+  if(!/^\S+@\S+\.\S+$/.test(em)){ setMsg($("createMsg"), "Enter a valid email.", "err"); return; }
+  if(!phone){ setMsg($("createMsg"), "Enter a phone number.", "err"); return; }
+  if((pw||"").length < 6){ setMsg($("createMsg"), "Password must be at least 6 characters.", "err"); return; }
+
+  if(uiRole === "employee"){
+    if(!team){ setMsg($("createMsg"), "Enter the Team ID of the company this employee works for.", "err"); return; }
+    /* Without a real Team ID they'd sign in to an empty portal, and their
+       Need Help messages would have no CRM to land in. Stop it here. */
+    if(!findTeam(team)){ setMsg($("createMsg"), "No company has the Team ID \"" + team + "\". Create the employer first, or pick an existing ID from the list.", "err"); return; }
+  }
+  if(uiRole === "employer"){
+    if(!coIn){ setMsg($("createMsg"), "Enter the company name.", "err"); return; }
+    if(!team){ setMsg($("createMsg"), "Enter a Team ID, or click Generate Team ID.", "err"); return; }
+  }
+
+  $("createUser").disabled = true;
+  setMsg($("createMsg"), "Creating account…");
+  let sec = null;
+  try {
+    sec = initializeApp(FB, "provision-" + Date.now());
+    const secAuth = getAuth(sec);
+    const {name, where} = await provisionUser(
+      {first, last, email: em, phone, role: uiRole, password: pw, team, companyNameInput: coIn},
+      secAuth
+    );
+    await signOut(secAuth);
+    setMsg($("createMsg"), name + " created. They can sign in to " + where
+      + " and to DirectMe with the same password. Share it now — it isn't stored anywhere.", "ok");
+    $("nFirst").value = ""; $("nLast").value = ""; $("nEmail").value = "";
+    $("nPw").value = ""; $("nPhone").value = "";
+    /* keep the Team ID and company so the next hire for the same firm is quick */
+    syncCoFields();
+  } catch(e){
+    setMsg($("createMsg"), authMsg(e), "err");
+  } finally {
+    if(sec){ try { await deleteApp(sec); } catch(e){} }
+    $("createUser").disabled = false;
+  }
+};
+
+/* ================= bulk CSV import ===================================
+   Parses a CSV (quoted-field aware), matches headers loosely, skips rows
+   whose email already has an account (checked against the live `users`
+   list plus everything created earlier in this same batch), and reports
+   a per-row result. One throwaway secondary Auth app is reused for the
+   whole batch instead of one per row. */
+function csvParse(text){
+  const rows = []; let row = [], field = "", inQuotes = false;
+  for(let i = 0; i < text.length; i++){
+    const c = text[i], next = text[i+1];
+    if(inQuotes){
+      if(c === '"' && next === '"'){ field += '"'; i++; }
+      else if(c === '"'){ inQuotes = false; }
+      else field += c;
+    } else {
+      if(c === '"') inQuotes = true;
+      else if(c === ','){ row.push(field); field = ""; }
+      else if(c === '\r'){ /* skip */ }
+      else if(c === '\n'){ row.push(field); rows.push(row); row = []; field = ""; }
+      else field += c;
+    }
+  }
+  if(field.length || row.length){ row.push(field); rows.push(row); }
+  return rows.filter(r => r.some(f => (f||"").trim() !== ""));
+}
+function csvHeaderIndex(headers, ...names){
+  const norm = s => (s||"").toLowerCase().replace(/[^a-z0-9]/g,"");
+  const wanted = names.map(norm);
+  for(let i = 0; i < headers.length; i++) if(wanted.includes(norm(headers[i]))) return i;
+  return -1;
+}
+$("bulkGo").onclick = async () => {
+  const file = $("bulkFile").files && $("bulkFile").files[0];
+  if(!file){ setMsg($("bulkMsg"), "Choose a CSV file first.", "err"); return; }
+  if(!/\.csv$/i.test(file.name)){ setMsg($("bulkMsg"), "That doesn't look like a .csv file. Save your list as CSV (Excel, Numbers, and Google Sheets can all export one) and upload that.", "err"); return; }
+
+  $("bulkGo").disabled = true;
+  $("bulkResults").innerHTML = "";
+  setMsg($("bulkMsg"), "Reading file…");
+
+  const text = await file.text();
+  const table = csvParse(text);
+  if(table.length < 2){ setMsg($("bulkMsg"), "That CSV has no data rows.", "err"); $("bulkGo").disabled = false; return; }
+
+  const headers = table[0];
+  const iFirst = csvHeaderIndex(headers, "first name","first","firstname");
+  const iLast  = csvHeaderIndex(headers, "last name","last","lastname","surname");
+  const iName  = csvHeaderIndex(headers, "name","full name","fullname");
+  const iPhone = csvHeaderIndex(headers, "phone number","phone","phonenumber","mobile","cell");
+  const iEmail = csvHeaderIndex(headers, "email","email address","emailaddress");
+  const iRole  = csvHeaderIndex(headers, "role");
+  const iPass  = csvHeaderIndex(headers, "password","pw","pass");
+  const iTeam  = csvHeaderIndex(headers, "team id","teamid","team","team code");
+  const iCo    = csvHeaderIndex(headers, "company","company name","companyname");
+
+  if(iEmail === -1){ setMsg($("bulkMsg"), "Couldn't find an Email column in that CSV.", "err"); $("bulkGo").disabled = false; return; }
+
+  const genPw = () => {
+    const cs = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let s = ""; const a = new Uint32Array(12); crypto.getRandomValues(a);
+    for(let i=0;i<12;i++) s += cs[a[i] % cs.length];
+    return s;
+  };
+  const existingEmails = new Set(users.map(u => (u.email||"").trim().toLowerCase()).filter(Boolean));
+  const seenThisBatch = new Set();
+
+  const results = [];
+  let sec = null;
+  try {
+    sec = initializeApp(FB, "provision-bulk-" + Date.now());
+    const secAuth = getAuth(sec);
+
+    for(let r = 1; r < table.length; r++){
+      const row = table[r];
+      const get = i => i === -1 ? "" : (row[i] || "").trim();
+      const email = get(iEmail).toLowerCase();
+      let first = get(iFirst), last = get(iLast);
+      if(!first && !last && iName !== -1){
+        /* No separate First/Last columns — first word is the first name,
+           everything else (however many words) becomes the last name. */
+        const parts = get(iName).split(/\s+/).filter(Boolean);
+        first = parts[0] || ""; last = parts.slice(1).join(" ");
+      }
+      const phone = get(iPhone);
+      const roleRaw = get(iRole).toLowerCase();
+      const role = /employer|manager/.test(roleRaw) ? "employer" : /admin/.test(roleRaw) ? "admin" : "employee";
+      const team = get(iTeam).toUpperCase();
+      const coIn = get(iCo);
+      const rowLabel = (first + " " + last).trim() || email || ("Row " + (r+1));
+
+      if(!email || !/^\S+@\S+\.\S+$/.test(email)){
+        results.push({name: rowLabel, email: get(iEmail), password: "", status: "err", note: "No valid email in this row — skipped."});
+        continue;
+      }
+      if(existingEmails.has(email) || seenThisBatch.has(email)){
+        results.push({name: rowLabel, email, password: "", status: "skip", note: "Already has an account — skipped."});
+        continue;
+      }
+      if(!first && !last){
+        results.push({name: rowLabel, email, password: "", status: "err", note: "No name in this row — skipped."});
+        continue;
+      }
+      if(role === "employee" && (!team || !findTeam(team))){
+        results.push({name: rowLabel, email, password: "", status: "err", note: team ? ("No company has the Team ID \"" + team + "\".") : "Missing Team ID."});
+        continue;
+      }
+      if(role === "employer" && !team){
+        results.push({name: rowLabel, email, password: "", status: "err", note: "Missing Team ID for this employer."});
+        continue;
+      }
+
+      const password = get(iPass) || genPw();
+      seenThisBatch.add(email);
+      try {
+        const {name} = await provisionUser({first, last, email, phone, role, password, team, companyNameInput: coIn}, secAuth);
+        existingEmails.add(email);
+        results.push({name, email, password, status: "ok", note: "Created."});
+      } catch(e){
+        results.push({name: rowLabel, email, password: "", status: "err", note: authMsg(e)});
+      }
+      setMsg($("bulkMsg"), "Processing " + r + " of " + (table.length - 1) + "…");
+    }
+    await signOut(secAuth);
+  } finally {
+    if(sec){ try { await deleteApp(sec); } catch(e){} }
+  }
+
+  const created = results.filter(x => x.status === "ok").length,
+        skipped = results.filter(x => x.status === "skip").length,
+        failed  = results.filter(x => x.status === "err").length;
+  setMsg($("bulkMsg"), created + " created, " + skipped + " skipped (already existed), " + failed + " failed.", failed ? "err" : "ok");
+
+  const rowsHtml = results.map(x => {
+    const badge = x.status === "ok" ? '<span class="pill employee">Created</span>'
+                : x.status === "skip" ? '<span class="pill off">Already exists</span>'
+                : '<span class="pill none">Failed</span>';
+    return '<tr><td>' + esc(x.name) + '</td><td>' + esc(x.email) + '</td>'
+      + '<td>' + (x.password ? '<code>' + esc(x.password) + '</code>' : '\u2014') + '</td>'
+      + '<td>' + badge + '</td><td style="color:var(--muted,#64748b);font-size:12.5px">' + esc(x.note) + '</td></tr>';
+  }).join("");
+  $("bulkResults").innerHTML =
+    '<div class="tbl-wrap" style="margin-top:14px"><div class="scroll"><table>'
+    + '<thead><tr><th>Name</th><th>Email</th><th>Password</th><th>Status</th><th>Note</th></tr></thead>'
+    + '<tbody>' + rowsHtml + '</tbody></table></div></div>'
+    + (created ? '<p class="sub" style="margin-top:10px">Passwords above are shown once and are not stored anywhere \u2014 copy this table (or download it) now if you need to hand them out.</p>'
+        + '<button class="btn" id="bulkDownload" type="button" style="margin-top:6px">Download results as CSV</button>' : "");
+
+  if(created && $("bulkDownload")){
+    $("bulkDownload").onclick = () => {
+      const csvRows = [["Name","Email","Password","Status","Note"]].concat(
+        results.map(x => [x.name, x.email, x.password, x.status === "ok" ? "Created" : x.status === "skip" ? "Already exists" : "Failed", x.note])
+      );
+      const csvText = csvRows.map(r => r.map(f => '"' + String(f||"").replace(/"/g,'""') + '"').join(",")).join("\r\n");
+      const blob = new Blob([csvText], {type: "text/csv"});
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "directme-bulk-import-results.csv";
+      a.click();
+      URL.revokeObjectURL(a.href);
+    };
+  }
+  $("bulkGo").disabled = false;
+};
+</script>
+</body>
+</html>

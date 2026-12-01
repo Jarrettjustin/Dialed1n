@@ -1,0 +1,202 @@
+rules_version = '2';
+
+// ===========================================================================
+// Call Training — complete Firestore rules for a dedicated training project.
+//
+// This is a WHOLE FILE. Select all in the console editor and paste over.
+//   Firebase Console -> Firestore Database -> Rules -> Publish
+//
+// Use this one when training lives in its own Firebase project. If you ever
+// move it back alongside Dialed1n/HealthAI, use the merged file instead —
+// this one has none of those collections and would lock them out.
+//
+// Nothing here is enforced in the browser. The gates in login.html and the
+// two apps are convenience routing; these rules are what actually stops
+// someone poking at the database with the console open.
+// ===========================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---- helpers -------------------------------------------------------
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function meDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function hasProfile() {
+      return signedIn()
+             && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    // Authentication says who you are. This says whether you're still
+    // allowed in. status defaults to active so an older profile without
+    // the field keeps working.
+    function isActive() {
+      return hasProfile() && meDoc().get('status', 'active') != 'disabled';
+    }
+
+    function isAdmin() {
+      return hasProfile() && meDoc().get('role', '') == 'admin';
+    }
+
+    function myTeam() {
+      return meDoc().get('teamId', '');
+    }
+
+    function teamOf(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data.get('teamId', '');
+    }
+
+    // Who may build training and listen to submissions.
+    //
+    // The role is typed by hand into the Firestore console, so it is
+    // compared lowercase and 'manager' is accepted alongside 'employer'.
+    // Rules that only match one exact spelling turn a capital letter into
+    // a silent lockout, and the person hitting it has no way to see why.
+    function isTrainer() {
+      return isActive()
+             && meDoc().get('role', '').lower() in
+                ['employer', 'manager', 'provider', 'admin'];
+    }
+
+    // ---- users ---------------------------------------------------------
+    // Read your own profile, or a teammate's (the manager portal shows
+    // names). Trainers may create only manager/employee profiles on their
+    // own team; only admins may change another existing user's access.
+    // The first manager is still bootstrapped through the Firebase console.
+
+    match /users/{uid} {
+      allow read: if signedIn()
+                  && (request.auth.uid == uid
+                      || isAdmin()
+                      || (isActive() && myTeam() != '' && resource.data.get('teamId', '') == myTeam()));
+
+      // Used by account provisioning to verify the new rules and to resolve
+      // uncertain writes. Does not broaden reads of existing profiles.
+      allow get: if isTrainer() && myTeam() != ''
+                 && !exists(/databases/$(database)/documents/users/$(uid));
+
+      allow create: if isAdmin()
+                    || (isTrainer() && myTeam() != '' && uid != request.auth.uid
+                        && request.resource.data.keys().hasAll([
+                          'firstName', 'lastName', 'name', 'email', 'role',
+                          'teamId', 'status', 'createdBy', 'createdAt', 'createdAtMs', 'provisioningId'])
+                        && request.resource.data.keys().hasOnly([
+                          'firstName', 'lastName', 'name', 'email', 'role',
+                          'teamId', 'status', 'createdBy', 'createdAt', 'createdAtMs', 'provisioningId'])
+                        && request.resource.data.teamId == myTeam()
+                        && request.resource.data.createdBy == request.auth.uid
+                        && request.resource.data.role in ['employee', 'employer']
+                        && request.resource.data.status == 'active'
+                        && request.resource.data.firstName is string
+                        && request.resource.data.firstName.size() > 0
+                        && request.resource.data.firstName.size() <= 100
+                        && request.resource.data.lastName is string
+                        && request.resource.data.lastName.size() > 0
+                        && request.resource.data.lastName.size() <= 100
+                        && request.resource.data.name == request.resource.data.firstName + ' ' + request.resource.data.lastName
+                        && request.resource.data.email is string
+                        && request.resource.data.email.size() > 0
+                        && request.resource.data.email.size() <= 254
+                        && request.resource.data.createdAt is timestamp
+                        && request.resource.data.createdAtMs is int
+                        && request.resource.data.provisioningId is string);
+
+      // A person may fix their own display name, never their own role,
+      // team or status.
+      allow update: if isAdmin()
+                    || (signedIn() && request.auth.uid == uid
+                        && request.resource.data.get('role', '')
+                           == resource.data.get('role', '')
+                        && request.resource.data.get('teamId', '')
+                           == resource.data.get('teamId', '')
+                        && request.resource.data.get('status', 'active')
+                           == resource.data.get('status', 'active'));
+
+      allow delete: if isAdmin();
+    }
+
+    // ---- trainingScenarios ---------------------------------------------
+    // The exercises a manager builds. Trainers read everything on their
+    // team; everyone else reads only what is published, so an unfinished
+    // exercise is hidden by the rules rather than by the query the trainee
+    // app happens to run.
+
+    match /trainingScenarios/{scenarioId} {
+
+      // Older clients check existence before creating. A missing document has
+      // no resource.data.teamId. Permit only trainers to check a missing ID;
+      // existing records and collection queries keep their team restrictions.
+      allow get: if isTrainer() && myTeam() != ''
+                 && !exists(/databases/$(database)/documents/trainingScenarios/$(scenarioId));
+
+      allow read: if isActive() && myTeam() != ''
+                  && resource.data.teamId == myTeam()
+                  && (isTrainer() || resource.data.status == 'published');
+
+      allow create: if isTrainer()
+                    && request.resource.data.teamId == myTeam()
+                    && myTeam() != ''
+                    && request.resource.data.title is string
+                    && request.resource.data.title.size() <= 200
+                    && request.resource.data.status in ['draft', 'published'];
+
+      // teamId can never be edited, so a scenario cannot be moved to
+      // another company by an update.
+      allow update: if isTrainer()
+                    && resource.data.teamId == myTeam()
+                    && request.resource.data.teamId == resource.data.teamId
+                    && request.resource.data.status in ['draft', 'published'];
+
+      allow delete: if isTrainer() && resource.data.teamId == myTeam();
+    }
+
+    // ---- trainingSubmissions -------------------------------------------
+    // What a new hire sent in. They create their own and read their own
+    // back; their trainers read the whole team's queue.
+    //
+    // A trainee cannot edit or withdraw a submission after sending, and
+    // cannot mark their own work reviewed. A recording you can rewrite
+    // afterwards isn't worth listening to.
+
+    match /trainingSubmissions/{submissionId} {
+
+      allow create: if isActive()
+                    && request.resource.data.uid == request.auth.uid
+                    && request.resource.data.teamId == myTeam()
+                    && myTeam() != ''
+                    && request.resource.data.reviewed == false
+                    && request.resource.data.responses is list
+                    && request.resource.data.responses.size() <= 30;
+
+      // Team first, then who you are within it. Putting the uid check on
+      // its own would outlive the team: move someone to another company
+      // and their uid still matches these documents.
+      allow read: if isActive() && myTeam() != ''
+                  && resource.data.teamId == myTeam()
+                  && (resource.data.uid == request.auth.uid || isTrainer());
+
+      // Review status and the manager's own notes. Identity, scenario and
+      // recordings are frozen.
+      allow update: if isTrainer()
+                    && resource.data.teamId == myTeam()
+                    && request.resource.data.diff(resource.data).affectedKeys()
+                         .hasOnly(['reviewed', 'reviewedBy', 'reviewedByName',
+                                   'reviewedAtMs', 'managerNotes']);
+
+      allow delete: if isTrainer() && resource.data.teamId == myTeam();
+    }
+
+    // Anything not matched above stays closed. If you add a feature that
+    // writes somewhere new, add it here at the same time or it will fail
+    // with "Missing or insufficient permissions".
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

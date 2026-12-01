@@ -1,0 +1,18 @@
+{
+  "name": "dialed1n-site",
+  "private": true,
+  "version": "60.1.0",
+  "description": "Dialed1n site: website, Training, Hiring (DirectMe) with per-company usage metering, monthly limits and the DirectMe AI assistant. Standalone AI receptionist lives in a separate project.",
+  "dependencies": {
+    "firebase-admin": "^12.6.0"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test:admin": "node tests/v45-admin-role.cjs",
+    "test:site": "node tests/v22-entry.mjs && node tests/v26-employee-hub.mjs && node tests/v27-manager-hub.cjs && node tests/v45-admin-role.cjs && node --test tests/v46-usage.mjs tests/v46-assistant.mjs",
+    "test:v46": "node --test tests/v46-usage.mjs tests/v46-assistant.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

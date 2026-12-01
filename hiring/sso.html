@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="robots" content="noindex" />
+<title>Hiring sign-in bridge</title>
+</head>
+<body>
+<!-- ===========================================================================
+     Hiring sign-in bridge (Dialed1n v29).
+
+     Loaded invisibly by /training/login.html. Its default Firebase app is the
+     Hiring project (directme-d5216) — the same app the Hiring pages use — so a
+     sign-in made here is the session /hiring/employer/ and /hiring/employee/
+     find when they open.
+
+     Accepts messages ONLY from this same origin (and _headers only lets this
+     origin frame it). It never stores the password: it is used for one
+     signInWithEmailAndPassword call and dropped.
+
+     ops: password {email,password,remember} | google {accessToken,idToken,remember}
+          | signout | status
+     reply: {ok, role, code}
+     ========================================================================= -->
+<script type="module">
+import {initializeApp, getApp, getApps} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth, onAuthStateChanged, signInWithEmailAndPassword, signInWithCredential, GoogleAuthProvider,
+        signOut, setPersistence, browserLocalPersistence, browserSessionPersistence}
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore, doc, getDoc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const FB = {apiKey:"AIzaSyBgo05aEG-u1lhL14ruIUa2MZ-BMpnTa3E",authDomain:"directme-d5216.firebaseapp.com",projectId:"directme-d5216",storageBucket:"directme-d5216.firebasestorage.app",messagingSenderId:"163232272511",appId:"1:163232272511:web:cbca6f9bbabd31ea222f4a",measurementId:"G-9WHTNJTKNB"};
+const app = getApps().length ? getApp() : initializeApp(FB);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const ready = new Promise(r => { const off = onAuthStateChanged(auth, () => { off(); r(); }); });
+
+const norm = r => { r = String(r || "").trim().toLowerCase(); return r === "agent" ? "employee" : r; };  /* same as the Hiring gates */
+
+/* Same checks the Hiring gates make, so the login page can route correctly. */
+/* Same lists as the admin console (/hiring/index.html). */
+const ADMIN_EMAILS = ["justin@truecarehealths.co", "techbrojustenn@gmail.com"];
+const ADMIN_UIDS   = ["EQI1dWuLdoRsG4XUdLS9xHrM5wh1", "hNZS2wE88qPnSohTa4BfWbEkDPv2"];
+const isAdminUser = u => !!u && (ADMIN_UIDS.includes(u.uid) ||
+  ADMIN_EMAILS.map(x => x.toLowerCase()).includes(String(u.email || "").trim().toLowerCase()));
+
+async function access(u) {
+  /* The platform admin goes to the admin console, profile or not. */
+  if (isAdminUser(u)) return {ok: true, role: "admin", admin: true};
+  try {
+    const s = await getDoc(doc(db, "users", u.uid));
+    const d = s.exists() ? s.data() : null;
+    if (!d) return {ok: false, code: "noprofile"};
+    if (d.status === "disabled") return {ok: false, code: "disabled"};
+    const role = norm(d.role);
+    if (!role) return {ok: false, code: "norole"};
+    const teamId = String(d.teamId || "").trim();
+    /* Training is a per-business add-on (teams/{id}.trainingAddon); old teams
+       with no setting yet fall back to the per-user tick. */
+    let addon = d.trainingAddon === true, onboarding = true;
+    if (teamId) {
+      try {
+        const ts = await getDoc(doc(db, "teams", teamId));
+        const t = ts.exists() ? ts.data() : null;
+        if (t && typeof t.trainingAddon === "boolean") addon = t.trainingAddon;
+        if (t) onboarding = t.onboardingAddon !== false;
+      } catch (e) { return {ok: false, code: "profile-unreadable"}; }
+    }
+    return {ok: true, role, email: u.email || "", admin: role === "admin", trainingAddon: addon, onboardingAddon: onboarding, teamId};
+  } catch (e) {
+    return {ok: false, code: "profile-unreadable"};
+  }
+}
+
+async function run(m) {
+  await ready;
+  if (m.op === "signout") { await signOut(auth); return {ok: true}; }
+  if (m.op === "idtoken") {
+    const u = auth.currentUser;
+    return u ? {ok: true, token: await u.getIdToken()} : {ok: false, code: "signedout"};
+  }
+  if (m.op === "status") { const u = auth.currentUser; return u ? access(u) : {ok: false, code: "signedout"}; }
+
+  await setPersistence(auth, m.remember === false ? browserSessionPersistence : browserLocalPersistence);
+  let cred;
+  try {
+    if (m.op === "password") {
+      cred = await signInWithEmailAndPassword(auth, String(m.email || ""), String(m.password || ""));
+    } else if (m.op === "google") {
+      /* The access token works across Firebase projects; the ID token is
+         issued for the Training project's OAuth client, so it's the fallback. */
+      try { cred = await signInWithCredential(auth, GoogleAuthProvider.credential(null, m.accessToken || null)); }
+      catch (e1) {
+        if (!m.idToken) throw e1;
+        cred = await signInWithCredential(auth, GoogleAuthProvider.credential(m.idToken, m.accessToken || null));
+      }
+    } else {
+      return {ok: false, code: "bad-op"};
+    }
+  } catch (e) {
+    /* Whoever was signed in to Hiring before is not the person signing in
+       now — don't leave their session behind on a shared computer. */
+    try { if (auth.currentUser) await signOut(auth); } catch (e2) {}
+    return {ok: false, code: (e && e.code) || "error"};
+  }
+  const a = await access(cred.user);
+  if (!a.ok) { try { await signOut(auth); } catch (e) {} }
+  return a;
+}
+
+window.addEventListener("message", async (e) => {
+  if (e.origin !== location.origin) return;
+  const m = e.data || {};
+  if (m.type !== "d1-sso" || !e.source) return;
+  let out;
+  try { out = await run(m); } catch (err) { out = {ok: false, code: (err && err.code) || "error"}; }
+  e.source.postMessage(Object.assign({type: "d1-sso-reply", id: m.id}, out), location.origin);
+});
+
+if (window.parent && window.parent !== window) window.parent.postMessage({type: "d1-sso-ready", ws: "hiring"}, location.origin);
+</script>
+</body>
+</html>

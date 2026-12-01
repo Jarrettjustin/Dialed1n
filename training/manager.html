@@ -1,0 +1,1340 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<script src="/portal/d1-session.js?v=51"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Dialed1n Call Training — Manager</title>
+<link rel="icon" href="dialed1n-mark.svg?v=21" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="styles.css?v=20" />
+<link rel="stylesheet" href="manager-hub.css?v=28" />
+<link rel="stylesheet" href="/portal/d1-nav.css?v=31" />
+<link rel="stylesheet" href="manager-portal.css?v=30" />
+<link rel="stylesheet" href="full-conversation.css?v=1" />
+<script>
+  window.TCReady = new Promise(function (res, rej) {
+    window.__tcResolve = res; window.__tcReject = rej;
+  });
+</script>
+</head>
+<body>
+
+<div id="app">
+  <div class="boot"><div class="box"><div class="sp"></div>
+    <div style="color:#7186a3;font-size:14px">Checking your access…</div></div></div>
+</div>
+
+<script src="/portal/d1-nav.js?v=60"></script>
+<script src="/portal/d1-access.js?v=60"></script>
+<script src="ui.js"></script>
+<script src="recorder.js?v=16"></script>
+<script type="module" src="store.js?v=29"></script>
+<script>
+/* ===========================================================================
+   Manager portal.
+
+     Dashboard          what's waiting for you
+     Training Content   build and edit exercises, incl. the scenario editor
+     Agent Submissions  filter, open, listen, take notes
+     New Hires          who has finished what
+
+   Three cleanup rules are enforced here rather than left to hope:
+
+   1. Publish requires an agent introduction and each exchange to have a
+      customer caption and agent script. Uploaded audio is optional. Blocked publishes name the exact parts. Drafts have no such
+      requirement, so a manager can save half a scenario and come back.
+
+   2. Audio cleanup in the editor is deferred, so Cancel is always safe.
+      Uploads happen immediately (you have to be able to play a clip back
+      to know it's the right one), but nothing the SAVED document points at
+      is deleted until a save succeeds. See the note above retireAudio().
+
+   3. Failed trainee uploads clean up after themselves. That one lives in
+      store.js, next to the upload it undoes.
+   ========================================================================= */
+"use strict";
+
+var app = document.getElementById("app");
+
+var me = null;
+var tab = "content";
+/* Deep links from the shared sidebar on the Hiring pages:
+   manager.html#dash | #content | #subs | #hires */
+(function () {
+  try {
+    var h = String(location.hash || "").replace(/^#/, "");
+    if (["dash", "content", "subs", "hires"].indexOf(h) !== -1) tab = h;
+  } catch (e) { /* no location (tests) */ }
+})();
+var scenarios = [], subs = [];
+var openSub = null;
+var ed = null;             /* scenario being edited */
+var edNew = [];            /* audio uploaded during THIS editor session */
+var edStale = [];          /* saved audio this session wants gone, once saved */
+var edBlockers = null;     /* publish validation result */
+var edSaving = false;
+var rec = null, recStepId = null;
+var modal = null;
+var accOpen = {};
+
+/* submissions view */
+var fStatus = "all", fScenario = "all", fSearch = "", page = 1;
+var PER = 10;
+
+var CATEGORIES = ["Openings", "Objections", "Closing", "Full call", "Compliance"];
+
+var STARTER = [
+  { title: "Inbound intro call", category: "Openings",
+    description: "Caller saw a TV spot. Get compliant, get the ZIP, get the doctors.", steps: [
+    { caption: "Hello? Yeah, I saw something on TV about getting extra benefits on my Medicare. Is that what this is about?",
+      script: "Hi, this is [your name] on a recorded line with Dialed1n, a licensed insurance agency. We're not affiliated with Medicare or any government agency. I can help you compare the Medicare Advantage plans available in your area. Can I start with your ZIP code?",
+      coach: "The disclaimer comes before anything else, even when they interrupt." },
+    { caption: "It's 32114. But before we go any further, is this going to cost me anything?",
+      script: "No cost at all for me to look. My service is free to you. I'm paid by the carrier if you decide to enroll, and nothing changes on your current plan unless you tell me to change it. Can I get your date of birth so I can pull the plans you actually qualify for?",
+      coach: "Answer the money question straight, then move." },
+    { caption: "June 22nd, 1958. And I've got a couple doctors I really don't want to lose.",
+      script: "That's exactly the right thing to ask about. Give me their names and I'll check each one against the plans before we talk about anything else. If your doctors aren't in network, that plan is off the table.",
+      coach: "Doctors get checked before you name a single plan." } ]},
+  { title: "Objection: Not Interested", category: "Objections",
+    description: "The reflex no. Earn thirty seconds without arguing.", steps: [
+    { caption: "Yeah, hi. Look, I appreciate the call but I'm really not interested.",
+      script: "Totally fair, and I won't keep you. Most people say that before they know what I'm calling about. I'm checking one thing: whether your current plan gives you the dental and over-the-counter allowance the newer plans do. Takes thirty seconds. If you've already got it, I'll let you go.",
+      coach: "Agree first. The second you push back you've lost the call." },
+    { caption: "I've heard this pitch before. Somebody switched my mother's plan and she lost her doctor.",
+      script: "Then she worked with somebody who did it wrong. I check every doctor before I show you a single plan, and if yours aren't covered I'll tell you to stay exactly where you are. I don't get paid to move you, I get paid to get it right.",
+      coach: "Never defend the industry. Separate yourself from it." },
+    { caption: "Alright. You've got a minute.",
+      script: "Thank you. Two questions. Are you on a Medicare Advantage plan right now, or Original Medicare with a supplement? And who's your primary doctor?",
+      coach: "Don't spend the minute talking. Spend it asking." } ]},
+  { title: "Objection: Send Info", category: "Objections",
+    description: "The polite brush-off. Narrow it before agreeing to send anything.", steps: [
+    { caption: "Can you just mail me something I can look over?",
+      script: "I can, but I want to make sure I send the right thing. There are eleven plans in your county and most of the mail people get is for plans they don't even qualify for. Give me your ZIP and your doctors and I'll narrow it to the two that actually fit, then send only those.",
+      coach: "Say yes to the mail. Just put a condition in front of it." },
+    { caption: "I don't really want to give out my information over the phone.",
+      script: "I understand, and I'm not asking for anything sensitive. No Social Security number, no bank information. Just your ZIP code and the doctors you see. That's all I need to narrow it down.",
+      coach: "Name what you're NOT asking for. That's what they're afraid of." },
+    { caption: "Fine. 32117, and I see Dr. Torres.",
+      script: "Perfect, give me one second to pull Dr. Torres up. Got him. He's in network on two of these plans. Let me walk you through both, and then you tell me if you still want something mailed.",
+      coach: "You just earned the presentation. Take it." } ]},
+  { title: "Closing: Booking the follow-up", category: "Closing",
+    description: "They want to talk to family first. Put it on the calendar instead.", steps: [
+    { caption: "This sounds okay, but I'd like to talk it over with my daughter first.",
+      script: "That's a good idea and I'd rather you did. Let's put fifteen minutes on the calendar with all three of us, so she can ask me anything directly instead of you having to repeat it. Is she usually free in the evenings, or on weekends?",
+      coach: "Agree, then convert the delay into an appointment in one breath." },
+    { caption: "Evenings usually, after six.",
+      script: "Let's do Thursday at six thirty. I'll call this same number. Can you have her on speaker, or on a three-way?",
+      coach: "Offer one specific time, not \u201cwhat works for you.\u201d" },
+    { caption: "Thursday works. What do I need to have ready?",
+      script: "Just your red, white and blue Medicare card and a list of your medications. Nothing else. I'll call Thursday at six thirty, and if anything changes call me right back at this number.",
+      coach: "End by confirming the time out loud one more time." } ]}
+];
+
+/* --------------------------------------------------------------------- */
+/* helpers                                                                */
+/* --------------------------------------------------------------------- */
+
+function esc(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function when(ms) {
+  if (!ms) return "\u2014";
+  var d = new Date(ms), now = new Date();
+  var t = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return "Today, " + t;
+  var y = new Date(now.getTime() - 86400000);
+  if (d.toDateString() === y.toDateString()) return "Yesterday, " + t;
+  return d.toLocaleDateString([], { month: "short", day: "numeric" }) + ", " + t;
+}
+
+function initials(n) {
+  var p = String(n || "?").trim().split(/\s+/);
+  return ((p[0] || "?")[0] + (p.length > 1 ? p[p.length - 1][0] : "")).toUpperCase();
+}
+
+function uid(p) { return (p || "id_") + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+function find(list, id) {
+  for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+  return null;
+}
+
+function el(id) { return document.getElementById(id); }
+
+/* --------------------------------------------------------------------- */
+/* boot                                                                   */
+/* --------------------------------------------------------------------- */
+
+var onboardingIncluded = false;
+window.TCReady.then(async function (ctx) {
+  me = ctx;
+  var access = await D1Access.trainingPolicy(me);
+  if (!access.training) {
+    if (access.hiringSession) { location.replace("/training/login.html?workspace=training"); return; }
+    app.innerHTML = '<div class="boot"><div class="box"><h3>' + (access.unverified ? "Couldn't verify company access" : "Training is not included") + '</h3><p>' + (access.unverified ? "Reload the page or contact your administrator." : "Ask your administrator to enable the Training add-on.") + '</p><a class="btn lg" href="/training/login.html?signout=1">Sign out</a></div></div>';
+    return;
+  }
+  onboardingIncluded = access.onboarding;
+  if (!me.isStaff) {
+    app.innerHTML = '<div class="boot"><div class="box"><h3>This page is for managers</h3>' +
+      '<p>Your account doesn\u2019t have manager access. Your own training is on the ' +
+      'training page.</p><a class="btn lg" href="./" style="text-decoration:none">Go to training</a>' +
+      '</div></div>';
+    return;
+  }
+  reload();
+}, function (err) {
+  if (err && err.code === "signedout") {
+    location.replace("login.html");
+    return;
+  }
+  app.innerHTML = '<div class="boot"><div class="box">' +
+    '<h3>' + (err.code === "signedout" ? "Please sign in" : "Can\u2019t load the portal") + '</h3>' +
+    '<p>' + esc(err.message) + '</p>' +
+    '<a class="btn lg" href="login.html" style="text-decoration:none">Go to sign in</a></div></div>';
+});
+
+function reload() {
+  return Promise.all([Store.listScenarios(), Store.listSubmissions()])
+    .then(function (r) { scenarios = r[0]; subs = r[1]; render(); })
+    .catch(function () {
+      app.innerHTML = '<div class="boot"><div class="box"><h3>Couldn\u2019t load your data</h3>' +
+        '<p>Reload the page and try again.</p>' +
+        '<button class="btn lg" onclick="location.reload()">Reload</button></div></div>';
+    });
+}
+
+/* --------------------------------------------------------------------- */
+/* shell                                                                  */
+/* --------------------------------------------------------------------- */
+
+var NAV = [
+  ["dash",    "Dashboard",         "grid"],
+  ["content", "Training",  "book"],
+  ["subs",    "Agent Submissions", "head"],
+  ["hires",   "New Hires",         "users"]
+];
+
+function render() {
+  if (typeof imp !== "undefined" && imp) impCaptureReviewState();
+  TCWave.stopAll();
+  var waiting = subs.filter(function (s) { return !s.reviewed; }).length;
+
+  app.innerHTML =
+    '<div class="shell ' + (imp || ed ? 'workspace' : 'hub-home') + '">' + managerTopbar() +
+      '<div class="rail d1-rail-host" id="d1-rail">' +
+        '<div class="brand"><img class="dialed1n-logo" src="dialed1n-logo.svg?v=21" alt="Dialed1n" width="190" height="58" /></div>' +
+        /* Shared Training / Hiring sidebar (portal/d1-nav.js). */
+        D1Nav.html({ role: "manager", current: "training", active: tab,
+                     onboarding: onboardingIncluded, counts: { subs: waiting }, help: { href: "/#contact" } }) +
+        '<div class="out"><button id="signout">' + TCIcon.out + '<span>Log Out</span></button></div>' +
+      '</div>' +
+      '<div class="main" id="main"></div>' +
+    '</div>' + (modal ? modalHtml() : "");
+
+  D1Nav.bind(el("d1-rail"), function (group, id) {
+    /* Leaving an unsaved editor/import asks first, whichever group. */
+    if (ed && !confirmLeaveEditor()) return true;
+    if (imp && !confirmLeaveImport()) return true;
+    if (group !== "training") return false;   /* Hiring: follow the link */
+    openSub = null; page = 1;
+    tab = id;
+    render();
+    return true;
+  });
+  try { history.replaceState(null, "", "#" + tab); } catch (e) {}
+  el("signout").onclick = function () { Store.signOutNow(); };
+  if (el("top-signout")) el("top-signout").onclick = function () { Store.signOutNow(); };
+  if (el("hub-search")) el("hub-search").oninput = function () { hubSearch = this.value; hubPaintLibrary(); hubSearchResults(); };
+
+  var main = el("main");
+  if (ed)                return renderEditor(main);
+  if (imp)               return renderImport(main);   /* import-call.js */
+  if (tab === "dash")    return renderDash(main);
+  if (tab === "content") return renderContent(main);
+  if (tab === "subs")    return openSub ? renderReview(main) : renderSubs(main);
+  if (tab === "hires")   return renderHires(main);
+}
+
+function head(title, sub, actions) {
+  return '<div class="head"><div class="grow"><h2>' + title + '</h2>' +
+         '<p>' + sub + '</p></div>' +
+         '<div class="acts">' + (actions || "") + userChip() + '</div></div>';
+}
+
+function userChip() {
+  return '<div class="userchip"><div class="av">' + esc(initials(me.name)) + '</div>' +
+         '<div><div class="nm">' + esc(me.name) + '</div>' +
+         '<div class="rl">' + (me.role === "admin" ? "Admin" : "Manager") + '</div></div></div>';
+}
+
+/* --------------------------------------------------------------------- */
+/* dashboard                                                              */
+/* --------------------------------------------------------------------- */
+
+function renderDash(main) {
+  var waiting = subs.filter(function (s) { return !s.reviewed; });
+  var reviewed = subs.length - waiting.length;
+  var published = scenarios.filter(function (s) { return s.status === "published"; });
+  var prompts = 0, answers = 0;
+  scenarios.forEach(function (s) { prompts += (s.steps || []).length; });
+  subs.forEach(function (s) { answers += (s.responses || []).length; });
+
+  var h = head("Manager Dashboard",
+    "Create training scenarios, review submissions, and track progress.",
+    '<button class="btn lg" id="newsc">' + TCIcon.plus + 'Create New Scenario</button>');
+
+  h += '<div class="body">' +
+    '<div class="stats">' +
+      stat("b", "head", subs.length, "Total Submissions") +
+      stat("a", "clock", waiting.length, "Pending Review") +
+      stat("g", "circleCheck", reviewed, "Reviewed") +
+      stat("b", "file", published.length, "Active Scenarios") +
+    '</div>' +
+    '<div class="cols"><div>' +
+
+      '<div class="panel"><header><h3>Recent Submissions</h3>' +
+        '<span class="spacer"></span>' +
+        '<button class="link" id="viewall">View All</button></header>' +
+        (subs.length
+          ? '<div class="feed">' + subs.slice(0, 6).map(function (s) {
+              return '<button class="feedrow" data-id="' + esc(s.id) + '">' +
+                '<span class="av">' + esc(initials(s.name)) + '</span>' +
+                '<span class="grow"><span class="nm">' + esc(s.name) + '</span>' +
+                  '<span class="sub">' + when(s.submittedAtMs) + '</span></span>' +
+                '<span class="sc">' + esc(s.scenarioTitle) + '</span>' +
+                '<span class="pill ' + (s.reviewed ? "done" : "new") + '">' +
+                  (s.reviewed ? "Reviewed" : "New") + '</span></button>';
+            }).join("") + '</div>'
+          : '<div class="empty">Nothing submitted yet.</div>') +
+      '</div>' +
+
+    '</div><div>' +
+
+      '<div class="panel" style="margin-bottom:16px"><header><h3>Training Content</h3></header>' +
+        '<div class="pad">' +
+          bignum("b", "file", scenarios.length, "Total Scenarios") +
+          bignum("b", "speak", prompts, "Total Customer Prompts") +
+          bignum("g", "head", answers, "Total Agent Responses") +
+        '</div></div>' +
+
+      '<div class="panel"><header><h3>Quick Actions</h3></header>' +
+        '<div class="pad quick">' +
+          '<button id="qa-new">' + TCIcon.plus + 'Add New Scenario<span class="arw">\u203a</span></button>' +
+          '<button id="qa-mng">' + TCIcon.book + 'Manage Existing Scenarios<span class="arw">\u203a</span></button>' +
+          '<button id="qa-sub">' + TCIcon.head + 'View Submissions<span class="arw">\u203a</span></button>' +
+        '</div></div>' +
+
+    '</div></div></div>';
+
+  main.innerHTML = h;
+
+  el("newsc").onclick = newScenario;
+  el("qa-new").onclick = newScenario;
+  el("qa-mng").onclick = function () { tab = "content"; render(); };
+  el("qa-sub").onclick = function () { tab = "subs"; render(); };
+  el("viewall").onclick = function () { tab = "subs"; render(); };
+  Array.prototype.forEach.call(document.querySelectorAll(".feedrow"), function (b) {
+    b.onclick = function () { openSub = find(subs, b.getAttribute("data-id")); tab = "subs"; render(); };
+  });
+}
+
+function stat(tone, icon, n, label) {
+  return '<div class="stat"><div class="ic ' + tone + '">' + TCIcon[icon] + '</div>' +
+         '<div class="n">' + n + '</div><div class="l">' + label + '</div></div>';
+}
+
+function bignum(tone, icon, n, label) {
+  return '<div class="bignum"><div class="ic ' + (tone === "g" ? "" : "") + '" style="background:' +
+    (tone === "g" ? "var(--green-bg);color:var(--green)" : "var(--blue-bg);color:var(--blue)") + '">' +
+    TCIcon[icon] + '</div><div><div class="n">' + n + '</div>' +
+    '<div class="l">' + label + '</div></div></div>';
+}
+
+/* --------------------------------------------------------------------- */
+/* training content                                                       */
+/* --------------------------------------------------------------------- */
+
+function renderContent(main) {
+  var h = head("Training Content",
+    "Record the customer\u2019s side, write what the rep should say back, then publish.",
+    '<button class="btn ghost lg" id="impcall">' + TCIcon.speak + 'Import Real Call</button>' +
+    '<button class="btn lg" id="newsc">' + TCIcon.plus + 'Create New Scenario</button>');
+
+  h += '<div class="body">';
+
+  if (!scenarios.length) {
+    h += '<div class="panel"><div class="empty"><b style="color:#0f2038">No exercises yet.</b><br />' +
+         'Start one from scratch, or load four Medicare starters and edit them.' +
+         '<div style="margin-top:20px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap">' +
+         '<button class="btn" id="newsc2">' + TCIcon.plus + 'Create New Scenario</button>' +
+         '<button class="btn ghost" id="starter">Add four starter scenarios</button>' +
+         '</div></div></div>';
+  } else {
+    var live = scenarios.filter(function (s) { return s.status === "published"; });
+    var draft = scenarios.filter(function (s) { return s.status !== "published"; });
+    if (live.length)  h += '<div class="grouphead">PUBLISHED</div>' + live.map(scRow).join("");
+    if (draft.length) h += '<div class="grouphead">DRAFTS</div>' + draft.map(scRow).join("");
+  }
+
+  main.innerHTML = h + '</div>';
+
+  el("newsc").onclick = newScenario;
+  el("impcall").onclick = openImport;   /* import-call.js */
+  if (el("newsc2")) el("newsc2").onclick = newScenario;
+  if (el("starter")) el("starter").onclick = importStarter;
+  Array.prototype.forEach.call(document.querySelectorAll("[data-act]"), function (b) {
+    b.onclick = function () {
+      var id = b.getAttribute("data-sc"), act = b.getAttribute("data-act");
+      if (act === "edit") return editScenario(id);
+      if (act === "pub")  return togglePublish(id);
+      if (act === "del")  return removeScenario(id);
+      if (act === "finish") return openImportFinish(id);   /* import-call.js */
+    };
+  });
+}
+
+function scRow(s) {
+  var steps = (s.steps || []).length;
+  var gaps = incompleteParts(s).length;
+  return '<div class="stepcard" style="align-items:center;margin-bottom:10px">' +
+    '<div class="sbody" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">' +
+      '<div style="flex:1;min-width:190px">' +
+        '<div style="font-weight:600;font-size:14.5px;margin-bottom:3px">' + esc(s.title) + '</div>' +
+        '<div style="font-size:12.5px;color:var(--muted)">' + esc(s.category || "Uncategorised") +
+          " \u00b7 " + steps + ' part' + (steps === 1 ? "" : "s") +
+          (s.updatedAtMs ? " \u00b7 updated " + when(s.updatedAtMs) : "") + '</div>' +
+      '</div>' +
+      (gaps ? '<span class="pill warn">' + gaps + ' part' + (gaps === 1 ? "" : "s") + ' incomplete</span>' : '') +
+      (s.importDraft && (s.importDraft.units || []).length
+        ? '<span class="pill warn">Import unfinished \u00b7 ' + s.importDraft.units.length + ' section' + (s.importDraft.units.length === 1 ? "" : "s") + ' left</span>' : '') +
+      '<span class="pill ' + (s.status === "published" ? "live" : "draft") + '">' +
+        (s.status === "published" ? "Published" : "Draft") + '</span>' +
+      '<div style="display:flex;gap:7px;flex-wrap:wrap">' +
+        (s.importDraft && (s.importDraft.units || []).length
+          ? '<button class="btn sm" data-act="finish" data-sc="' + esc(s.id) + '">Finish import</button>' : '') +
+        '<button class="btn ghost sm" data-act="edit" data-sc="' + esc(s.id) + '">Edit</button>' +
+        '<button class="btn ' + (s.status === "published" ? "ghost" : "blueline") +
+          ' sm" data-act="pub" data-sc="' + esc(s.id) + '">' +
+          (s.status === "published" ? "Unpublish" : "Publish") + '</button>' +
+        '<button class="btn danger sm" data-act="del" data-sc="' + esc(s.id) + '">Delete</button>' +
+      '</div></div></div>';
+}
+
+/* An imported call can be saved as a draft with sections still waiting for
+   speaker separation (import-call.js). Publishing asks first and then drops
+   that unfinished part, so it's never left on a published scenario. */
+function confirmDropImport(sc) {
+  var n = sc && sc.importDraft && (sc.importDraft.units || []).length;
+  if (!n) return true;
+  return confirm("\u201c" + (sc.title || "This scenario") + "\u201d still has " + n + " section" + (n === 1 ? "" : "s") +
+    " from its import that haven\u2019t been separated yet.\n\nPublish anyway and discard them? " +
+    "(Cancel, then use Finish import in Training Content to add them first.)");
+}
+
+/* Drafts may be incomplete. Published calls need an introduction and text
+   for each exchange; customer audio is optional because the browser speaks. */
+function incompleteParts(sc) {
+  var out = [];
+  if (!String(sc.openingScript || "").trim()) out.push({ n: "Introduction", missing: ["agent opening script"] });
+  if ((sc.steps || []).length > 29) out.push({ n: "Call", missing: ["a maximum of 29 exchanges plus the introduction (30 responses)"] });
+  (sc.steps || []).forEach(function (st, i) {
+    var missing = [];
+    if (!String(st.caption || "").trim())   missing.push("customer caption");
+    if (!String(st.script || "").trim())    missing.push("agent script");
+    if (missing.length) out.push({ n: i + 1, missing: missing });
+  });
+  if (window.TCClientVoice && sc.practiceMode !== "full") out = out.concat(TCClientVoice.blockers(sc));
+  return out;
+}
+
+function togglePublish(id) {
+  var sc = find(scenarios, id);
+  if (!sc) return;
+  if (sc.status !== "published") {
+    var bad = incompleteParts(sc);
+    if (bad.length) {
+      alert("Can't publish \u201c" + sc.title + "\u201d yet.\n\n" +
+        bad.map(function (b) { return "Part " + b.n + " is missing " + b.missing.join(", ") + "."; }).join("\n") +
+        "\n\nOpen it in the editor to finish those parts.");
+      return;
+    }
+
+  }
+  if (sc.status !== "published" && !confirmDropImport(sc)) return;
+  var next = Object.assign({}, sc, { status: sc.status === "published" ? "draft" : "published" });
+  Store.saveScenario(id, next, {clearImportDraft: next.status === "published" && !!sc.importDraft})
+    .then(reload).catch(function (err) { alert(scenarioSaveError(err)); });
+}
+
+function removeScenario(id) {
+  var sc = find(scenarios, id);
+  if (!sc) return;
+  if (!confirm("Delete \u201c" + sc.title + "\u201d and its customer audio?\n\n" +
+               "Submissions already sent in are kept.")) return;
+  Store.deleteScenario(id).then(reload);
+}
+
+function importStarter() {
+  var b = el("starter");
+  b.disabled = true; b.textContent = "Adding\u2026";
+  var chain = Promise.resolve();
+  STARTER.forEach(function (s) {
+    chain = chain.then(function () {
+      return Store.saveScenario(Store.newScenarioId(), {
+        title: s.title, category: s.category, description: s.description, status: "draft",
+        steps: s.steps.map(function (st) {
+          return { id: uid("st_"), caption: st.caption, script: st.script,
+                   coach: st.coach, audioPath: "", audioSeconds: 0 };
+        })
+      });
+    });
+  });
+  chain.then(reload).catch(function () {
+    alert("Couldn't add the starters. Check your connection and try again.");
+    reload();
+  });
+}
+
+/* --------------------------------------------------------------------- */
+/* scenario editor                                                        */
+/* --------------------------------------------------------------------- */
+
+function blankStep() {
+  return { id: uid("st_"), section: "", caption: "", script: "", coach: "", audioPath: "", audioSeconds: 0 };
+}
+
+function newScenario() {
+  ed = { id: Store.newScenarioId(), isNew: true, title: "", category: "Objections",
+         description: "", openingScript: "", status: "draft", practiceMode: "individual",
+         settings: { allowRerecord: true, showScript: true, requireCompletion: true },
+         steps: [blankStep()] };
+  edNew = []; edStale = []; edBlockers = null;
+  tab = "content";
+  render();
+}
+
+function editScenario(id) {
+  var sc = find(scenarios, id);
+  if (!sc) return;
+  var st = sc.settings || {};
+  ed = {
+    id: sc.id, isNew: false,
+    title: sc.title || "", category: sc.category || "Objections",
+    openingScript: sc.openingScript || "",
+    description: sc.description || "", status: sc.status || "draft",
+    practiceMode: sc.practiceMode === "full" ? "full" : "individual",
+    importDraft: sc.importDraft || null,
+    clientVoice: sc.clientVoice || {enabled:false,voiceName:'Charon',voiceProfile:'male60s',model:'gemini-3.8-flash-tts'},
+    settings: {
+      allowRerecord:     st.allowRerecord     !== false,
+      showScript:        st.showScript        !== false,
+      requireCompletion: st.requireCompletion !== false
+    },
+    steps: (sc.steps || []).map(function (s) {
+      return { id: s.id || uid("st_"), section: s.section || "", caption: s.caption || "", script: s.script || "",
+               coach: s.coach || "", audioPath: s.audioPath || "", audioSeconds: s.audioSeconds || 0,
+               deliveryStyle: s.deliveryStyle || '', audioSource: s.audioSource || '', audioText: s.audioText || '', audioDeliveryStyle: s.audioDeliveryStyle || '', audioVoiceName: s.audioVoiceName || '', audioTtsModel: s.audioTtsModel || '' };
+    })
+  };
+  if (!ed.steps.length) ed.steps.push(blankStep());
+  edNew = []; edStale = []; edBlockers = null;
+  tab = "content";
+  render();
+}
+
+/* Cancel throws away everything this session uploaded and touches nothing
+   the saved document points at. Whatever the scenario played before the
+   editor opened, it still plays after. */
+function confirmLeaveEditor() {
+  if (edSaving) return false;
+  if (!confirm("Leave the editor? Unsaved changes are lost.")) return false;
+  if (window.TCClientVoice) TCClientVoice.cancel(ed);
+  if (window.TCFullVoice) TCFullVoice.cancel(ed);
+  if (rec) { rec.cancel(); rec = null; recStepId = null; }
+  if (edNew.length) Store.removeAudioMany(edNew.slice());
+  ed = null; edNew = []; edStale = []; edBlockers = null;
+  return true;
+}
+
+function renderEditor(main) {
+  var h = head(ed.isNew ? "Create New Scenario" : "Edit Scenario",
+    "Paste the agent introduction first, then each customer line and the agent reply. The browser reads customer text aloud.",
+    '<button class="btn ghost lg" id="draft">Save as Draft</button>' +
+    '<button class="btn lg" id="publish">Publish Scenario</button>');
+
+  h += '<div class="body">' +
+    '<button class="back" id="cancel">\u2190 Back to Training Content</button>';
+
+  if (ed._deletedSteps && ed._deletedSteps.length) {
+    var deleted = ed._deletedSteps[ed._deletedSteps.length - 1];
+    h += '<div class="editor-delete-notice" role="status">' +
+      '<span>Response #' + (deleted.index + 1) + ' deleted. Save to keep this change.</span>' +
+      '<button type="button" class="btn ghost sm" id="undo-step">Undo</button></div>';
+  }
+
+  if (ed.importNote) {
+    h += '<div class="imp-banner"><b>' + esc(ed.importNote) + '</b></div>';
+  }
+  if (ed.importDraft && (ed.importDraft.units || []).length && !ed.importNote) {
+    var iu = ed.importDraft.units;
+    h += '<div class="imp-notes">This draft has an unfinished import: ' + iu.length + ' section' + (iu.length === 1 ? "" : "s") +
+         ' (from ' + Math.floor(iu[0].start / 60) + ':' + ('0' + Math.round(iu[0].start % 60)).slice(-2) +
+         ') still need Agent/Client separation. Use <b>Finish import</b> in Training Content to add them.</div>';
+  }
+  if (ed.imported) {
+    h += '<div class="imp-banner"><b>Imported from a real call</b> \u00b7 not saved yet. ' +
+         'Check each step, add coaching notes, then Save as Draft or Publish.</div>';
+  }
+
+  if (edBlockers && edBlockers.length) {
+    h += '<div class="blocker"><b>Can\u2019t publish yet \u2014 finish these first</b><ul>' +
+      edBlockers.map(function (b) {
+        return '<li>' + (b.n ? "Part " + b.n + ": missing " + b.missing.join(", ") : esc(b.msg)) + '</li>';
+      }).join("") + '</ul>Save as Draft keeps everything you\u2019ve done so far.</div>';
+  }
+
+  if (window.TCClientVoice && ed.practiceMode !== 'full') h += TCClientVoice.editorHtml(ed);
+  h += '<div class="edcols"><div>' +
+
+    '<div class="panel" style="margin-bottom:16px"><header><h3>Scenario Details</h3></header>' +
+      '<div class="pad">' +
+        '<div class="two">' +
+          '<div class="field"><label for="ttl">Scenario Title <span class="req">*</span></label>' +
+            '<input id="ttl" type="text" placeholder="Objection: Not Interested" value="' +
+              esc(ed.title) + '" /></div>' +
+          '<div class="field"><label for="cat">Category</label><select id="cat">' +
+            CATEGORIES.concat(CATEGORIES.indexOf(ed.category) === -1 && ed.category ? [ed.category] : [])
+              .map(function (c) {
+                return '<option value="' + esc(c) + '"' + (c === ed.category ? " selected" : "") +
+                       '>' + esc(c) + '</option>';
+              }).join("") + '</select></div>' +
+        '</div>' +
+        '<div class="field" style="margin-bottom:0"><label for="desc">Description</label>' +
+          '<textarea id="desc" style="min-height:74px" ' +
+            'placeholder="Practice handling a customer who says they are not interested.">' +
+            esc(ed.description) + '</textarea>' +
+          '<p class="help">Shown under the exercise name on the new hire\u2019s list.</p></div>' +
+      '</div></div>' +
+
+    '<div class="panel" style="margin-bottom:16px"><header><h3>1. Agent introduction — new hire speaks first</h3></header>' +
+    '<div class="pad field"><label for="openingScript">Exact agent opening line <span class="req">*</span></label>' +
+    '<textarea id="openingScript" style="min-height:110px" placeholder="Paste exactly what the agent said to start the call">' + esc(ed.openingScript || "") + '</textarea>' +
+    '<p class="help">The new hire records this before hearing the first customer response. For existing scenarios, add the introduction that comes before the first customer line.</p></div></div>' +
+    '<div class="grouphead">2. CUSTOMER RESPONSES AND AGENT REPLIES (UP TO 29)</div>';
+
+  ed.steps.forEach(function (st, i) { h += stepHtml(st, i); });
+
+  h += '<button class="addstep" id="addstep">' + TCIcon.plus + 'Add Another Step</button>' +
+    '</div><div>' +
+
+    '<div class="panel tc-mode-panel" style="margin-bottom:16px"><header><h3>Training Mode</h3></header><div class="pad">' +
+      '<div class="tc-mode-choice" role="group" aria-label="How trainees practice this scenario">' +
+      '<button type="button" class="tc-mode-button' + (ed.practiceMode !== 'full' ? ' selected' : '') + '" data-practice-mode="individual" aria-pressed="' + (ed.practiceMode !== 'full') + '"><b>Individual</b><span>Record each answer separately</span></button>' +
+      '<button type="button" class="tc-mode-button' + (ed.practiceMode === 'full' ? ' selected' : '') + '" data-practice-mode="full" aria-pressed="' + (ed.practiceMode === 'full') + '"><b>Full</b><span>Automatic, natural back-and-forth call</span></button>' +
+      '</div><p class="help" style="margin-bottom:0">' + (ed.practiceMode === 'full' ? 'The trainee speaks the agent parts; the AI client speaks only your exact customer lines, in order. Silence detection advances the call automatically.' : 'Each agent response is recorded as its own step, using the settings below.') + '</p></div></div>' +
+    (ed.practiceMode === 'full' ?
+      '<div class="panel tc-mode-settings"><header><h3>Full Conversation · Jessica</h3></header><div class="pad">' +
+      '<div class="tc-jessica-head"><span class="tc-jessica-avatar">J</span><div><b>Jessica · AI customer</b><p class="help" style="margin:4px 0 0">Script-locked, continuous voice call. No ad-libbing and no separate trainee switches.</p></div></div>' +
+      '<div id="full-voice-status" class="tc-jessica-status" role="status">' + (window.TCFullVoice ? TCFullVoice.statusHtml(ed) : 'Jessica voice generation is not available.') + '</div>' +
+      '<button class="btn blueline" id="full-jessica-generate"' + (window.TCFullVoice && TCFullVoice.busy(ed) ? ' disabled' : '') + '>Generate missing Jessica lines</button> ' +
+      '<button class="btn ghost" id="full-jessica-regenerate"' + (window.TCFullVoice && TCFullVoice.busy(ed) ? ' disabled' : '') + '>Regenerate all</button> ' +
+      (window.TCFullVoice && TCFullVoice.busy(ed) ? '<button class="btn ghost" id="full-jessica-stop">Stop</button>' : '') +
+      '<p class="help">For Jessica speech, add ELEVENLABS_API_KEY and ELEVENLABS_JESSICA_VOICE_ID to Netlify. Confirm the voice ID matches your preferred Jessica. Without generated clips the browser uses an available female voice instead (not Jessica).</p>' +
+      '</div></div>' :
+      '<div class="panel"><header><h3>Scenario Settings</h3></header><div class="pad">' +
+        tog("allowRerecord", "Allow Re-recording", "Trainees can redo an answer before sending.") +
+        tog("showScript", "Show Script to Agents", "Turn off for an advanced drill with no words on screen.") +
+        tog("requireCompletion", "Require Completion", "Every part must be recorded before they can send.") +
+      '</div></div>') +
+
+    '<div class="panel" style="margin-top:16px"><header><h3>Preview</h3></header>' +
+      '<div class="pad"><p class="help" style="margin:0 0 12px">' +
+        'Preview the introduction screen (recording is disabled in this preview).</p>' +
+        '<button class="btn ghost" id="preview" style="width:100%;justify-content:center">' +
+        'Preview as new hire</button></div></div>' +
+
+    '</div></div></div>';
+
+  main.innerHTML = h;
+  bindEditor();
+}
+
+function tog(key, label, help) {
+  var on = ed.settings[key] !== false;
+  return '<div class="tog"><div class="lb">' + label +
+    '<div style="font-size:11.5px;color:var(--muted);font-weight:400;margin-top:2px">' +
+    help + '</div></div>' +
+    '<button class="sw' + (on ? " on" : "") + '" data-tog="' + key +
+    '" role="switch" aria-checked="' + on + '" aria-label="' + label + '"></button></div>';
+}
+
+function stepHtml(st, i) {
+  var recording = rec && recStepId === st.id;
+  var bad = edBlockers && edBlockers.some(function (b) { return b.n === i + 1; });
+  var noAudio = !String(st.audioPath || "").trim();
+
+  return '<div class="stepcard' + (bad ? " bad" : "") + '" data-step="' + esc(st.id) + '">' +
+    '<div class="snum">' + (i + 1) + '</div><div class="sbody">' +
+
+      '<div class="steptop">' +
+        '<span class="lb">Customer audio (optional override)</span>' +
+        '<span class="spacer"></span>' +
+        '<button class="iconbtn" data-move="up" data-s="' + esc(st.id) + '"' +
+          (i === 0 ? " disabled" : "") + ' title="Move up">\u2191</button>' +
+        '<button class="iconbtn" data-move="down" data-s="' + esc(st.id) + '"' +
+          (i === ed.steps.length - 1 ? " disabled" : "") + ' title="Move down">\u2193</button>' +
+        '<button type="button" class="iconbtn rm step-delete" data-del="' + esc(st.id) + '"' +
+          (ed.steps.length === 1 ? " disabled" : "") + ' aria-label="Delete response #' + (i + 1) + '" title="Delete response (Undo available)">' +
+          TCIcon.trash + '</button>' +
+      '</div>' +
+
+      (ed.practiceMode === 'full' ?
+        '<div class="tc-step-voice" role="status">' + (window.TCFullVoice && TCFullVoice.current(st) ? '✓ Jessica speech is ready for this exact line.' : 'Jessica audio not ready for this line — full practice will use the browser voice until you generate it.') + '</div>' :
+        '<div class="audiorow" id="ab_' + esc(st.id) + '">' + audioRow(st, recording) + '</div>' +
+        (window.TCClientVoice ? TCClientVoice.stepHtml(st, ed) : '')) +
+
+      '<div class="field" style="margin:16px 0 0">' +
+        '<label>Customer response — exact words <span class="req">*</span></label>' +
+        '<textarea data-f="caption" data-s="' + esc(st.id) + '" ' +
+          (bad && !String(st.caption || "").trim() ? 'class="bad" ' : '') +
+          'placeholder="Type what the customer says, word for word">' + esc(st.caption) + '</textarea>' +
+        '<p class="help">The browser reads this text aloud when there is no uploaded audio. New hires hear it; trainers can read it.</p></div>' +
+
+      '<div class="field" style="margin:14px 0 0">' +
+        '<label>Agent reply to this customer line <span class="req">*</span></label>' +
+        '<textarea data-f="script" data-s="' + esc(st.id) + '" style="min-height:104px" ' +
+          (bad && !String(st.script || "").trim() ? 'class="bad" ' : '') +
+          'placeholder="The exact words you want them saying back">' + esc(st.script) + '</textarea></div>' +
+
+      '<div class="field" style="margin:14px 0 0"><label>Script section (optional)</label>' +
+        '<input type="text" data-f="section" data-s="' + esc(st.id) + '" placeholder="Discovery, objections, closing…" value="' + esc(st.section || '') + '" /></div>' +
+      '<div class="field" style="margin:14px 0 0">' +
+        '<label>Coaching note (internal)</label>' +
+        '<input type="text" data-f="coach" data-s="' + esc(st.id) + '" ' +
+          'placeholder="Agree with them first. Don\u2019t argue." value="' + esc(st.coach) + '" />' +
+        '<p class="help">For your reference only. Trainees never see it.</p></div>' +
+
+    '</div></div>';
+}
+
+function audioRow(st, recording) {
+  if (recording) {
+    return '<div class="none bad" style="border-style:solid"><span class="dot"></span>' +
+      'Recording <b id="rt_' + esc(st.id) + '">0:00</b></div>' +
+      '<button class="btn redline sm" data-stoprec="1">Stop</button>';
+  }
+  if (st.audioPath) {
+    return '<span class="wavehost" data-path="' + esc(st.audioPath) + '" ' +
+        'data-secs="' + (st.audioSeconds || 0) + '" style="flex:1;min-width:190px;display:flex"></span>' +
+      '<button class="btn blueline sm" data-up="' + esc(st.id) + '">Upload Audio</button>' +
+      '<button class="btn redline sm" data-rec="' + esc(st.id) + '">Record Audio</button>' +
+      '<button class="iconbtn rm" data-rmaudio="' + esc(st.id) + '" title="Remove audio">' +
+        TCIcon.trash + '</button>';
+  }
+  return '<div class="none">Built-in browser voice — no upload needed</div>' +
+    '<button class="btn blueline sm" data-up="' + esc(st.id) + '">Upload Audio</button>' +
+    '<button class="btn redline sm" data-rec="' + esc(st.id) + '">Record Audio</button>';
+}
+
+function bindEditor() {
+  el("cancel").onclick = function () { if (confirmLeaveEditor()) render(); };
+
+  /* Typing writes to state and never re-renders, so the caret stays put. */
+  el("openingScript").oninput = function () { ed.openingScript = this.value; };
+  el("ttl").oninput  = function () { ed.title = this.value; };
+  el("cat").onchange = function () { ed.category = this.value; };
+  el("desc").oninput = function () { ed.description = this.value; };
+
+  Array.prototype.forEach.call(document.querySelectorAll("[data-f]"), function (x) {
+    x.oninput = function () {
+      var st = find(ed.steps, x.getAttribute("data-s"));
+      if (st) { st[x.getAttribute("data-f")] = x.value; x.classList.remove("bad"); if (x.getAttribute('data-f') === 'caption') { if (window.TCClientVoice) TCClientVoice.paintStep(st,ed); if (window.TCFullVoice) TCFullVoice.refresh(ed); } }
+    };
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll("[data-practice-mode]"), function (b) {
+    b.onclick = function () {
+      var next = b.getAttribute("data-practice-mode");
+      if (next === ed.practiceMode || rec || (window.TCFullVoice && TCFullVoice.busy(ed)) || (window.TCClientVoice && TCClientVoice.busy(ed))) return;
+      ed.practiceMode = next;
+      render();
+    };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-tog]"), function (b) {
+    b.onclick = function () {
+      var k = b.getAttribute("data-tog");
+      ed.settings[k] = ed.settings[k] === false;
+      b.classList.toggle("on", ed.settings[k]);
+      b.setAttribute("aria-checked", String(!!ed.settings[k]));
+    };
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll("[data-move]"), function (b) {
+    b.onclick = function () { moveStep(b.getAttribute("data-s"), b.getAttribute("data-move")); };
+  });
+  if (el("undo-step")) el("undo-step").onclick = undoDeleteStep;
+
+  el("addstep").onclick = function () { if (ed.steps.length >= 29) { alert("Maximum: introduction plus 29 exchanges (30 agent responses)."); return; } ed.steps.push(blankStep()); render(); };
+  el("preview").onclick = function () { modal = "preview"; render(); };
+  el("draft").onclick   = function () { saveEditor("draft"); };
+  el("publish").onclick = function () { saveEditor("published"); };
+
+  bindAudio();
+  mountWaves();
+  if (window.TCClientVoice && ed.practiceMode !== 'full') TCClientVoice.bindEditor(ed);
+  if (window.TCFullVoice && ed.practiceMode === 'full') TCFullVoice.bindEditor(ed);
+}
+
+function mountWaves() {
+  Array.prototype.forEach.call(document.querySelectorAll(".wavehost"), function (host) {
+    if (host.firstChild) return;
+    var path = host.getAttribute("data-path");
+    var secs = parseInt(host.getAttribute("data-secs"), 10) || 0;
+    host.appendChild(TCWave.create({
+      seed: path, duration: secs,
+      getUrl: function () { return Store.audioUrl(path); }
+    }));
+  });
+}
+
+function bindAudio() {
+  Array.prototype.forEach.call(document.querySelectorAll("[data-rec]"), function (b) {
+    b.onclick = function () { startStepRecording(b.getAttribute("data-rec")); };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-stoprec]"), function (b) {
+    b.onclick = function () { if (rec) rec.stop(); };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-up]"), function (b) {
+    b.onclick = function () { pickFile(b.getAttribute("data-up")); };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-rmaudio]"), function (b) {
+    b.onclick = function () {
+      var st = find(ed.steps, b.getAttribute("data-rmaudio"));
+      if (!st || !confirm("Remove this customer audio?")) return;
+      dropAudio(st);
+      render();
+    };
+  });
+}
+
+/* A clip is leaving the editor's state. Whether it can be deleted now
+   depends entirely on whether anything else still points at it.
+
+   Uploaded in this session -> nothing saved references it, so delete it
+   immediately. Record three takes of the same step and only the third
+   survives; the first two go as they're replaced.
+
+   Already on the saved document -> it is what the scenario plays right
+   now. Deleting it here would break a live exercise the moment the manager
+   pressed Cancel, so it waits on edStale until a save actually succeeds. */
+function retireAudio(path) {
+  if (!path) return;
+  var i = edNew.indexOf(path);
+  if (i !== -1) {
+    edNew.splice(i, 1);
+    Store.removeAudio(path);
+  } else if (edStale.indexOf(path) === -1) {
+    edStale.push(path);
+  }
+}
+
+function dropAudio(st) {
+  var old = st.audioPath;
+  st.audioPath = ""; st.audioSeconds = 0;
+  if (window.TCClientVoice) TCClientVoice.clearMetadata(st);
+  retireAudio(old);
+}
+
+function afterUpload(st, path, secs, oldPath) {
+  if (window.TCClientVoice) TCClientVoice.clearMetadata(st);
+  st.audioPath = path;
+  st.audioSeconds = secs || 0;
+  edNew.push(path);
+  retireAudio(oldPath);
+  if (edBlockers) edBlockers = incompleteParts(ed);
+  render();
+}
+
+function paintAudio(st, recording, note) {
+  var box = el("ab_" + st.id);
+  if (!box) return;
+  box.innerHTML = note
+    ? '<div class="none">' + esc(note) + '</div>'
+    : audioRow(st, recording);
+  bindAudio();
+  mountWaves();
+}
+
+function startStepRecording(stepId) {
+  if (rec) return;
+  var st = find(ed.steps, stepId);
+  if (!st) return;
+  TCWave.stopAll();
+  recStepId = stepId;
+  rec = TCRecorder.create({
+    onTick: function (s) {
+      var x = el("rt_" + stepId);
+      if (x) x.textContent = TCRecorder.clock(s);
+    },
+    onStop: function (blob, secs) {
+      rec = null; recStepId = null;
+      paintAudio(st, false, "Uploading\u2026");
+      var old = st.audioPath;
+      Store.uploadScenarioAudio(ed.id, st.id, blob).then(function (path) {
+        afterUpload(st, path, secs, old);
+      }).catch(function () {
+        alert("That recording didn't upload. Check your connection and try again.");
+        render();
+      });
+    },
+    onError: function (msg) { rec = null; recStepId = null; render(); alert(msg); }
+  });
+  rec.start();
+  paintAudio(st, true);
+}
+
+function pickFile(stepId) {
+  var st = find(ed.steps, stepId);
+  if (!st) return;
+  var input = document.createElement("input");
+  input.type = "file";
+  input.accept = "audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/mp4,audio/m4a,audio/ogg,audio/webm,audio/*";
+  input.onchange = function () {
+    var f = input.files && input.files[0];
+    if (!f) return;
+    if (f.size > 25 * 1024 * 1024) { alert("That file is over 25 MB. Trim it and try again."); return; }
+    paintAudio(st, false, "Uploading " + f.name + "\u2026");
+    var old = st.audioPath;
+    Store.uploadScenarioAudio(ed.id, st.id, f).then(function (path) {
+      afterUpload(st, path, 0, old);
+    }).catch(function () {
+      alert("That file didn't upload. Check the format (MP3, WAV or M4A) and try again.");
+      render();
+    });
+  };
+  input.click();
+}
+
+function moveStep(id, dir) {
+  var i = -1;
+  for (var k = 0; k < ed.steps.length; k++) if (ed.steps[k].id === id) i = k;
+  var j = dir === "up" ? i - 1 : i + 1;
+  if (i < 0 || j < 0 || j >= ed.steps.length) return;
+  var t = ed.steps[i]; ed.steps[i] = ed.steps[j]; ed.steps[j] = t;
+  if (edBlockers) edBlockers = incompleteParts(ed);
+  render();
+}
+
+/* One delegated click handler survives editor re-renders and accepts the
+   icon, SVG path, or button padding as the same delete action. */
+app.addEventListener("click", function (event) {
+  var target = event.target;
+  var button = target && target.closest && target.closest("button[data-del]");
+  if (!button || !app.contains(button) || button.disabled) return;
+  event.preventDefault();
+  event.stopPropagation();
+  deleteStep(button.getAttribute("data-del"));
+});
+
+function deleteStep(id) {
+  if (!ed || edSaving || ed.steps.length <= 1) return;
+  var index = ed.steps.findIndex(function (step) { return step.id === id; });
+  if (index === -1) return;
+  var st = ed.steps[index];
+  if (rec && recStepId === id) { rec.cancel(); rec = null; recStepId = null; }
+  /* Keep the original clip available for Undo. No storage is deleted until
+     the updated scenario has saved successfully. */
+  if (!ed._deletedSteps) ed._deletedSteps = [];
+  ed._deletedSteps.push({step: st, index: index,
+    before: ed.steps[index + 1] && ed.steps[index + 1].id});
+  ed.steps.splice(index, 1);
+  if (edBlockers) edBlockers = incompleteParts(ed);
+  render();
+}
+
+function undoDeleteStep() {
+  if (!ed || edSaving || !ed._deletedSteps || !ed._deletedSteps.length) return;
+  if (ed.steps.length >= 29) { alert("Remove a response before undoing: the maximum is 29."); return; }
+  var deleted = ed._deletedSteps.pop();
+  var index = ed.steps.findIndex(function (step) { return step.id === deleted.before; });
+  if (index === -1) index = Math.min(deleted.index, ed.steps.length);
+  ed.steps.splice(index, 0, deleted.step);
+  if (edBlockers) edBlockers = incompleteParts(ed);
+  render();
+}
+
+function scenarioSaveError(err) {
+  var code = String(err && err.code || "unknown");
+  var advice = "Try saving again when your connection is available.";
+  if (/permission-denied|unauthorized/.test(code)) {
+    advice = "Firebase blocked this save. Check the Firestore rules and your users profile role/teamId. " +
+      "For the v17 new-scenario bug, publish the v18 Firestore rules, then retry in this same tab.";
+  } else if (/unauthenticated/.test(code)) {
+    advice = "Your sign-in has expired. Sign in again in another tab, then retry here.";
+  } else if (/invalid-argument|resource-exhausted/.test(code)) {
+    advice = "Firebase rejected the scenario data or reached a limit. Check the title length (maximum 200 characters) and project quota.";
+  }
+  return "Couldn't save (" + code + "). " + advice +
+    " Your editor and recordings are still here. Keep this tab open.";
+}
+
+function saveEditor(status) {
+  if (edSaving || !ed) return;
+  if ((window.TCClientVoice && TCClientVoice.busy(ed)) || (window.TCFullVoice && TCFullVoice.busy(ed))) { ed._voiceStatus = 'Finish or stop voice generation before saving.'; render(); return; }
+  if (!ed.title.trim()) {
+    edBlockers = [{ msg: "The scenario needs a title." }];
+    render();
+    return;
+  }
+
+  if (status === "published") {
+    var bad = incompleteParts(ed);
+    if (!ed.steps.length) bad.push({ msg: "Add at least one step." });
+    if (bad.length) {
+      edBlockers = bad;
+      render();
+      var first = document.querySelector(".stepcard.bad");
+      if (first) first.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+  }
+
+  if (status === "published" && !confirmDropImport(ed)) return;
+  var dropImport = status === "published" && ed.importDraft;
+
+  if (ed.practiceMode !== 'full' && window.TCClientVoice && ed.clientVoice && !ed.clientVoice.enabled) {
+    ed.steps.forEach(function(st) { if (st.audioSource === 'gemini' && !TCClientVoice.isCurrent(st, TCClientVoice.config(ed))) dropAudio(st); });
+  }
+  edBlockers = null;
+  edSaving = true;
+  // Disable both save buttons and edits until the write settles.
+  var controls = Array.prototype.map.call(app.querySelectorAll("button,input,select,textarea"), function (node) {
+    var state = {node: node, disabled: node.disabled}; node.disabled = true; return state;
+  });
+  var btn = el(status === "published" ? "publish" : "draft");
+  if (btn) { btn.disabled = true; btn.textContent = "Saving\u2026"; }
+
+  Store.saveScenario(ed.id, Object.assign({}, ed, {status: status}), {clearImportDraft: !!dropImport}).then(function () {
+    /* The document now points at the new clips, so the ones they replaced
+       are finally safe to remove. Order matters: Firestore first, deletes
+       second. A save that fails must leave every old file exactly where it
+       was, and the new uploads in place so the manager can just press Save
+       again. */
+    var activeAudio = ed.steps.map(function (step) { return step.audioPath; });
+    var deletedAudio = (ed._deletedSteps || []).map(function (item) { return item.step.audioPath; });
+    var stale = edStale.concat(deletedAudio, edNew).filter(function (path, index, paths) {
+      return path && activeAudio.indexOf(path) === -1 && paths.indexOf(path) === index;
+    });
+    edSaving = false;
+    ed = null; edNew = []; edStale = []; edBlockers = null;
+    if (stale.length) Store.removeAudioMany(stale);
+    return reload();
+  }).catch(function (err) {
+    edSaving = false;
+    controls.forEach(function (state) { state.node.disabled = state.disabled; });
+    if (btn) { btn.disabled = false; btn.textContent = status === "published" ? "Publish Scenario" : "Save as Draft"; }
+    alert(scenarioSaveError(err));
+  });
+}
+
+/* ---- preview ---- */
+
+function modalHtml() {
+  if (modal !== "preview" || !ed) return "";
+  return '<div class="veil" id="veil"><div class="modal">' +
+    '<div class="mhead"><h3>Preview — agent introduction</h3><span class="spacer"></span>' +
+    '<button class="iconbtn" id="closepv">×</button></div><div class="mbody">' +
+    '<div class="block"><div class="cap">1. READ THIS SCRIPT</div><div class="script"><p>' +
+    (ed.settings.showScript !== false ? esc(ed.openingScript || "Add the agent introduction first.") : "Script hidden by scenario settings.") + '</p></div></div>' +
+    '<div class="block"><div class="cap">2. RECORD YOUR INTRODUCTION</div>' +
+    '<div class="recorder"><div class="micwrap"><span class="mic">' + TCIcon.mic + '</span></div>' +
+    '<div class="recstate">Tap the microphone and say your line</div></div></div>' +
+    '<p class="help">After recording, Next plays the first customer response. This preview does not record audio.</p>' +
+    '</div></div></div>';
+}
+
+/* --------------------------------------------------------------------- */
+/* agent submissions                                                      */
+/* --------------------------------------------------------------------- */
+
+function filtered() {
+  var q = fSearch.trim().toLowerCase();
+  return subs.filter(function (s) {
+    if (fStatus === "new" && s.reviewed) return false;
+    if (fStatus === "reviewed" && !s.reviewed) return false;
+    if (fScenario !== "all" && s.scenarioId !== fScenario) return false;
+    if (q && String(s.name).toLowerCase().indexOf(q) === -1) return false;
+    return true;
+  });
+}
+
+function renderSubs(main) {
+  var list = filtered();
+  var pages = Math.max(1, Math.ceil(list.length / PER));
+  if (page > pages) page = pages;
+  var slice = list.slice((page - 1) * PER, page * PER);
+
+  var seen = {}, opts = '<option value="all">All Scenarios</option>';
+  subs.forEach(function (s) {
+    if (s.scenarioId && !seen[s.scenarioId]) {
+      seen[s.scenarioId] = 1;
+      opts += '<option value="' + esc(s.scenarioId) + '"' +
+              (fScenario === s.scenarioId ? " selected" : "") + '>' + esc(s.scenarioTitle) + '</option>';
+    }
+  });
+
+  var h = head("Agent Submissions", "Review and listen to training submissions from new hires.", "");
+
+  h += '<div class="body">' +
+    '<div class="filters">' +
+      '<select id="fst">' +
+        '<option value="all"' + (fStatus === "all" ? " selected" : "") + '>All Statuses</option>' +
+        '<option value="new"' + (fStatus === "new" ? " selected" : "") + '>New</option>' +
+        '<option value="reviewed"' + (fStatus === "reviewed" ? " selected" : "") + '>Reviewed</option>' +
+      '</select>' +
+      '<select id="fsc">' + opts + '</select>' +
+      '<input id="fq" type="text" placeholder="Search agents\u2026" value="' + esc(fSearch) + '" />' +
+    '</div>';
+
+  if (!subs.length) {
+    h += '<div class="panel"><div class="empty">Nothing submitted yet.<br />' +
+         'Finished exercises appear here the moment a new hire sends them.</div></div>';
+  } else if (!list.length) {
+    h += '<div class="panel"><div class="empty">No submissions match those filters.</div></div>';
+  } else {
+    h += '<div class="panel"><table class="tbl"><thead><tr>' +
+      '<th>Agent Name</th><th>Scenario</th><th class="hide-sm">Submitted</th>' +
+      '<th>Status</th><th></th></tr></thead><tbody>' +
+      slice.map(function (s) {
+        return '<tr class="clickable" data-id="' + esc(s.id) + '">' +
+          '<td><div class="who"><span class="av">' + esc(initials(s.name)) + '</span>' +
+            '<span class="nm">' + esc(s.name) + '</span></div></td>' +
+          '<td>' + esc(s.scenarioTitle) + '</td>' +
+          '<td class="hide-sm">' + when(s.submittedAtMs) + '</td>' +
+          '<td><span class="pill ' + (s.reviewed ? "done" : "new") + '">' +
+            (s.reviewed ? "Reviewed" : "New") + '</span></td>' +
+          '<td style="text-align:right"><span class="btn ghost sm">' + TCIcon.head + 'Listen</span></td>' +
+          '</tr>';
+      }).join("") +
+      '</tbody></table>' +
+      '<div class="pager"><span>Showing ' + ((page - 1) * PER + 1) + '\u2013' +
+        Math.min(page * PER, list.length) + ' of ' + list.length + ' submissions</span>' +
+        '<span class="spacer"></span>' +
+        '<button id="pprev"' + (page === 1 ? " disabled" : "") + '>\u2039</button>' +
+        Array.apply(null, { length: pages }).map(function (_, i) {
+          return '<button data-p="' + (i + 1) + '" class="' + (page === i + 1 ? "on" : "") + '">' +
+                 (i + 1) + '</button>';
+        }).join("") +
+        '<button id="pnext"' + (page === pages ? " disabled" : "") + '>\u203a</button>' +
+      '</div></div>';
+  }
+
+  main.innerHTML = h + '</div>';
+
+  el("fst").onchange = function () { fStatus = this.value; page = 1; render(); };
+  el("fsc").onchange = function () { fScenario = this.value; page = 1; render(); };
+  var q = el("fq");
+  q.oninput = function () {
+    fSearch = this.value; page = 1;
+    var pos = this.selectionStart;
+    render();
+    var q2 = el("fq");
+    if (q2) { q2.focus(); q2.setSelectionRange(pos, pos); }
+  };
+
+  if (el("pprev")) el("pprev").onclick = function () { page--; render(); };
+  if (el("pnext")) el("pnext").onclick = function () { page++; render(); };
+  Array.prototype.forEach.call(document.querySelectorAll("[data-p]"), function (b) {
+    b.onclick = function () { page = parseInt(b.getAttribute("data-p"), 10); render(); };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("tr.clickable"), function (tr) {
+    tr.onclick = function () { openSub = find(subs, tr.getAttribute("data-id")); render(); };
+  });
+}
+
+/* ---- review one submission ---- */
+
+function renderReview(main) {
+  var s = openSub;
+  var resp = s.responses || [];
+
+  var h = head("Review Submission", "Listen to the agent\u2019s responses and leave notes.",
+    '<button class="btn lg' + (s.reviewed ? " ghost" : "") + '" id="rev">' +
+      (s.reviewed ? "Mark as not reviewed" : TCIcon.check + "Mark as Reviewed") + '</button>');
+
+  h += '<div class="body">' +
+    '<button class="back" id="back">\u2190 Back to Submissions</button>' +
+
+    '<div class="panel subhead">' +
+      '<span class="av">' + esc(initials(s.name)) + '</span>' +
+      '<div class="who"><div class="nm">' + esc(s.name) + '</div>' +
+        '<div class="em">' + esc(s.email || "") + '</div></div>' +
+      '<div style="flex:1"></div>' +
+      '<div class="fact"><div class="k">Scenario</div><div class="v">' + esc(s.scenarioTitle) + '</div></div>' +
+      '<div class="fact"><div class="k">Submitted</div><div class="v">' + when(s.submittedAtMs) + '</div></div>' +
+      '<div class="fact"><div class="k">Status</div><div class="v">' +
+        '<span class="pill ' + (s.reviewed ? "done" : "new") + '">' +
+        (s.reviewed ? "Reviewed" : "New") + '</span></div></div>' +
+    '</div>' +
+
+    '<div class="cols"><div>' +
+      '<div class="panel"><header><h3>Conversation Recording</h3></header><div class="pad">' +
+        resp.map(function (r, i) {
+          return '<div class="resp"><div class="n">Step ' + r.step + ' \u2014 Agent Response</div>' +
+            '<div class="row">' +
+              '<span class="wavehost" data-path="' + esc(r.storagePath) + '" ' +
+                'data-secs="' + (r.seconds || 0) + '" style="flex:1;display:flex"></span>' +
+              '<button class="btn ghost sm" data-dl="' + i + '">' + TCIcon.down + 'Download</button>' +
+            '</div></div>';
+        }).join("") +
+        (resp.length > 1 ? '<button class="btn playall" id="playall">' + TCIcon.play + 'Play All Responses</button>' : '') +
+        '</div></div>' +
+
+      '<div class="panel" style="margin-top:16px"><header><h3>Manager Notes</h3></header>' +
+        '<div class="pad">' +
+          '<textarea id="notes" style="min-height:96px" ' +
+            'placeholder="What to cover when you call them.">' + esc(s.managerNotes || "") + '</textarea>' +
+          '<div style="display:flex;align-items:center;gap:10px;margin-top:11px">' +
+            '<button class="btn ghost sm" id="savenotes">Save notes</button>' +
+            '<span class="savedtag" id="notestag"></span></div>' +
+        '</div></div>' +
+
+    '</div><div>' +
+      '<div class="panel"><header><h3>Training Content (what they saw)</h3></header>' +
+        '<div class="pad">' + resp.map(function (r, i) {
+          var open = i === 0 || accOpen[r.step];
+          return '<div class="acc' + (open ? " open" : "") + '">' +
+            '<button data-acc="' + r.step + '">Step ' + r.step + ' \u2014 ' + esc(r.section || 'Call exchange') +
+              '<span class="spacer"></span><span class="chev">' + (open ? "\u25b2" : "\u25bc") + '</span>' +
+            '</button>' +
+            (open ? '<div class="inner">' +
+              (r.caption ? '<p class="captionbox">\u201c' + esc(r.caption) + '\u201d</p>' : '') +
+              (r.script ? '<div class="scriptbox"><div class="k">Script for Agent</div>' +
+                esc(r.script) + '</div>' : '') +
+            '</div>' : '') + '</div>';
+        }).join("") + '</div></div>' +
+
+      '<div class="panel reflect" style="margin-top:16px"><header><span class="rfic">' + TCIcon.bulb + '</span>' +
+        '<h3>Trainee Reflection</h3></header><div class="pad">' +
+        '<div class="rfq">What would you do differently?</div>' +
+        (s.reflection && s.reflection.text
+          ? (s.reflection.section ? '<div class="rfsec">' + esc(s.reflection.section) + '</div>' : '') +
+            '<p class="rftext">\u201c' + esc(s.reflection.text) + '\u201d</p>'
+          : '<p class="rftext none">No written reflection was included in this submission.</p>') +
+      '</div></div>' +
+
+      '<div class="panel" style="margin-top:16px"><div class="pad">' +
+        '<button class="btn danger" id="del" style="width:100%;justify-content:center">' +
+        'Delete submission</button></div></div>' +
+    '</div></div></div>';
+
+  main.innerHTML = h;
+  mountWaves();
+
+  el("back").onclick = function () { openSub = null; render(); };
+  el("rev").onclick = function () {
+    Store.setReviewed(s.id, !s.reviewed).then(function () { openSub = null; return reload(); });
+  };
+  el("del").onclick = function () {
+    if (!confirm("Delete " + s.name + "'s submission and their recordings?")) return;
+    Store.deleteSubmission(s).then(function () { openSub = null; return reload(); });
+  };
+  el("savenotes").onclick = function () {
+    var v = el("notes").value;
+    el("notestag").textContent = "Saving\u2026";
+    Store.saveNotes(s.id, v).then(function () {
+      s.managerNotes = v;
+      el("notestag").textContent = "Saved";
+      setTimeout(function () { var t = el("notestag"); if (t) t.textContent = ""; }, 2500);
+    }).catch(function () { el("notestag").textContent = "Didn't save \u2014 try again"; });
+  };
+  if (el("playall")) el("playall").onclick = function () { playAllResponses(el("playall")); };
+  Array.prototype.forEach.call(document.querySelectorAll("[data-acc]"), function (b) {
+    b.onclick = function () {
+      var k = b.getAttribute("data-acc");
+      accOpen[k] = !accOpen[k];
+      render();
+    };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-dl]"), function (b) {
+    b.onclick = function () {
+      var r = resp[parseInt(b.getAttribute("data-dl"), 10)];
+      Store.audioUrl(r.storagePath).then(function (u) {
+        if (!u) { alert("That recording couldn't be loaded."); return; }
+        var a = document.createElement("a");
+        a.href = u;
+        a.download = s.name.replace(/\s+/g, "-") + "-step" + r.step;
+        document.body.appendChild(a); a.click(); a.remove();
+      });
+    };
+  });
+}
+
+/* Plays each response in order through the same players shown on the
+   page, so the progress bars move as it goes. Press again to stop. */
+var playAllRun = 0;
+function playAllResponses(btn) {
+  var run = ++playAllRun;
+  if (btn.getAttribute("data-on")) {
+    btn.removeAttribute("data-on"); btn.innerHTML = TCIcon.play + "Play All Responses";
+    TCWave.stopAll(); return;
+  }
+  btn.setAttribute("data-on", "1"); btn.innerHTML = TCIcon.stop + "Stop";
+  var waves = Array.prototype.slice.call(document.querySelectorAll(".resp .wave"));
+  function done() {
+    if (run !== playAllRun) return;
+    btn.removeAttribute("data-on"); btn.innerHTML = TCIcon.play + "Play All Responses";
+  }
+  function play(i) {
+    if (run !== playAllRun || !document.body.contains(btn)) return;
+    if (i >= waves.length) return done();
+    var w = waves[i];
+    w.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    w.querySelector(".pb").click();
+    var tries = 0;
+    (function hook() {
+      if (run !== playAllRun) return;
+      if (w.audio) {
+        w.audio.addEventListener("ended", function () { play(i + 1); }, { once: true });
+        w.audio.addEventListener("error", function () { play(i + 1); }, { once: true });
+      } else if (++tries < 100) setTimeout(hook, 100);
+      else play(i + 1);
+    })();
+  }
+  play(0);
+}
+
+/* --------------------------------------------------------------------- */
+/* new hires                                                              */
+/* --------------------------------------------------------------------- */
+
+function renderHires(main) {
+  main.innerHTML = head("New Hires", "Create team logins and follow each person’s training progress.", "") +
+    '<div class="body" id="team-accounts"></div>';
+  TCAccounts.mount(el('team-accounts'), scenarios, subs);
+}
+
+/* --------------------------------------------------------------------- */
+
+document.addEventListener("click", function (e) {
+  if (e.target && (e.target.id === "veil" || e.target.id === "closepv")) { modal = null; render(); }
+});
+
+window.addEventListener("beforeunload", function (e) {
+  if (ed || imp || (window.TCAccounts && TCAccounts.busy())) { e.preventDefault(); e.returnValue = ""; }
+});
+</script>
+<script src="accounts.js?v=20"></script>
+<script src="client-voice.js?v=19"></script>
+<script src="full-conversation.js?v=1"></script>
+<script src="import-call.js?v=27"></script>
+<script src="manager-hub.js?v=27"></script>
+</body>
+</html>

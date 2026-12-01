@@ -1,0 +1,1 @@
+# Version 37 — DirectMe phone owns the mouse wheel: scrolling anywhere over the phone scrolls the app (also over boxes in the middle of a screen), and never scrolls the page around it, even at the app's top or bottom. Off the phone the page scrolls normally. hiring/d1-hiring-shell.js/.css (v=37).

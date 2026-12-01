@@ -1,0 +1,1 @@
+# Version 38 — Login: a Training email + password always opens Training, even when the login page was opened from a Hiring page (e.g. after logging out inside the DirectMe phone). Hiring stays locked in the sidebar until unlocked with the Hiring login. No more 'Hiring didn't accept that email and password' block.
